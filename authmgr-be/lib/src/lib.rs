@@ -17,3 +17,4 @@
 //! Entry point to the AuthMgr BE TA library
 
 mod authorization_service;
+pub mod server;
