@@ -18,3 +18,5 @@
 
 mod authorization_service;
 pub mod server;
+#[cfg(test)]
+mod tests;
