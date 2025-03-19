@@ -23,6 +23,7 @@ use authmgr_common::{
 };
 use log::{debug, error};
 use rpcbinder::{RpcServer, RpcServerConnection};
+use std::ffi::CStr;
 use std::sync::Mutex;
 use std::sync::{Arc, Weak};
 use tipc::raw::{EventLoop, HandleSetWrapper};
@@ -33,7 +34,7 @@ use tipc::{
 use trusty_std::alloc::TryAllocFrom;
 
 /// Port for the AuthMgr main service
-pub(crate) const AUTHMGR_SERVICE_PORT: &str = "com.android.trusty.rust.authmgr.V1";
+pub(crate) const AUTHMGR_SERVICE_PORT: &CStr = c"com.android.trusty.rust.authmgr.V1";
 
 /// Maximum message size.
 /// TODO: determine the size
@@ -162,14 +163,7 @@ impl UnbufferedService for AuthMgrService {
                 }
                 CMD_RPC => {
                     debug!("It's a request for a RPC binder connection.");
-                    let authmgr_service_port_cfg = PortCfg::new(AUTHMGR_SERVICE_PORT)
-                        .map_err(|e| {
-                            error!(
-                                "Could not create port config for port {:?} due to: {:?}",
-                                AUTHMGR_SERVICE_PORT, e
-                            );
-                            e
-                        })?
+                    let authmgr_service_port_cfg = PortCfg::new_raw(AUTHMGR_SERVICE_PORT.into())
                         .allow_ta_connect()
                         .allow_ns_connect();
                     let rpc_connection = match self.rpc_service.on_connect(
@@ -311,16 +305,8 @@ pub fn main_loop() -> Result<(), TipcError> {
     })?;
     let global_state = Arc::new(Mutex::new(global_state));
     let gs_clone = Arc::clone(&global_state);
-    let authmgr_service_port_cfg = PortCfg::new(AUTHMGR_SERVICE_PORT)
-        .map_err(|e| {
-            error!(
-                "Could not create port config for port {:?} due to: {:?}",
-                AUTHMGR_SERVICE_PORT, e
-            );
-            e
-        })?
-        .allow_ta_connect()
-        .allow_ns_connect();
+    let authmgr_service_port_cfg =
+        PortCfg::new_raw(AUTHMGR_SERVICE_PORT.into()).allow_ta_connect().allow_ns_connect();
 
     let cb_per_session = move |_uuid| {
         AuthMgrAuthorizationRPCService::new_authorization_session(Arc::clone(&global_state))
