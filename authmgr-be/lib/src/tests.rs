@@ -111,6 +111,34 @@ fn test_authmgr_init_auth_ok() {
 }
 
 #[test]
+fn test_authmgr_init_auth_with_invalid_dice_chain() {
+    // Test the IAuthMgrAuthorization AIDL interface - initAuthentication with an invalid
+    // DICE chain, expect error.
+    // Connect and send message indicating the intent to connect to the RPC service
+    let conn_rpc =
+        assert_ok!(Handle::connect(AUTHMGR_SERVICE_PORT), "Failed to connect to AuthMgr BE.");
+    let cmd_rpc = AuthMgrMessage(vec![CMD_RPC]);
+    assert_ok!(conn_rpc.send(&cmd_rpc), "Failed to send the command requesting RPC service.");
+    let cb = || {
+        let fd = conn_rpc.as_raw_fd();
+        Some(fd)
+    };
+    let rpc_session = RpcSession::new();
+    let rpc_session: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
+        rpc_session.setup_preconnected_client(cb),
+        "Failed to setup pre-connected client for the authmgr rpc service."
+    );
+
+    let result_init_auth = rpc_session
+        .initAuthentication(&ExplicitKeyDiceCertChain { diceCertChain: Vec::<u8>::new() }, None);
+    assert!(result_init_auth.is_err());
+    assert_eq!(
+        result_init_auth.err().unwrap().service_specific_error(),
+        Error::INVALID_DICE_CERT_CHAIN.0
+    );
+}
+
+#[test]
 fn test_authmgr_init_auth_no_instance_id() {
     // Test the IAuthMgrAuthorization AIDL interface - initAuthentication with no instance id,
     // expect error.
