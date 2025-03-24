@@ -17,16 +17,16 @@
 //! Unit tests for AuthMgr BE
 use crate::server::{AuthMgrMessage, AUTHMGR_SERVICE_PORT};
 use alloc::vec::Vec;
+use android_hardware_security_see_authmgr::aidl::android::hardware::security::see::authmgr::{
+    DiceChainEntry::DiceChainEntry as AidlDiceChainEntry, DiceLeafArtifacts::DiceLeafArtifacts,
+    DicePolicy::DicePolicy, Error::Error, ExplicitKeyDiceCertChain::ExplicitKeyDiceCertChain,
+    IAuthMgrAuthorization::IAuthMgrAuthorization, SignedConnectionRequest::SignedConnectionRequest,
+};
 use authgraph_boringssl::{BoringEcDsa, BoringRng};
 use authgraph_core::key::{CertChain, DiceChainEntry};
 use authgraph_core::traits::Rng;
 use authgraph_core_test::{
     create_dice_cert_chain_for_guest_os, create_dice_leaf_cert, SAMPLE_INSTANCE_HASH,
-};
-use authmgr_be_aidl::aidl::android::hardware::security::see::authmgr::{
-    DiceChainEntry::DiceChainEntry as AidlDiceChainEntry, DiceLeafArtifacts::DiceLeafArtifacts,
-    DicePolicy::DicePolicy, Error::Error, ExplicitKeyDiceCertChain::ExplicitKeyDiceCertChain,
-    IAuthMgrAuthorization::IAuthMgrAuthorization, SignedConnectionRequest::SignedConnectionRequest,
 };
 use authmgr_common::{
     signed_connection_request::{
