@@ -1,0 +1,9 @@
+{
+    "app_name": "authmgr_fe_tests",
+    "uuid": "2b5d904d-a589-44db-9f0d-72de76729736",
+    "min_heap": 16384,
+    "min_stack": 16384,
+    "mgmt_flags": {
+        "non_critical_app": true
+    }
+}
