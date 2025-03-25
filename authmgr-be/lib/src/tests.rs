@@ -17,16 +17,16 @@
 //! Unit tests for AuthMgr BE
 use crate::server::{AuthMgrMessage, AUTHMGR_SERVICE_PORT};
 use alloc::vec::Vec;
+use android_hardware_security_see_authmgr::aidl::android::hardware::security::see::authmgr::{
+    DiceChainEntry::DiceChainEntry as AidlDiceChainEntry, DiceLeafArtifacts::DiceLeafArtifacts,
+    DicePolicy::DicePolicy, Error::Error, ExplicitKeyDiceCertChain::ExplicitKeyDiceCertChain,
+    IAuthMgrAuthorization::IAuthMgrAuthorization, SignedConnectionRequest::SignedConnectionRequest,
+};
 use authgraph_boringssl::{BoringEcDsa, BoringRng};
 use authgraph_core::key::{CertChain, DiceChainEntry};
 use authgraph_core::traits::Rng;
 use authgraph_core_test::{
     create_dice_cert_chain_for_guest_os, create_dice_leaf_cert, SAMPLE_INSTANCE_HASH,
-};
-use authmgr_be_aidl::aidl::android::hardware::security::see::authmgr::{
-    DiceChainEntry::DiceChainEntry as AidlDiceChainEntry, DiceLeafArtifacts::DiceLeafArtifacts,
-    DicePolicy::DicePolicy, Error::Error, ExplicitKeyDiceCertChain::ExplicitKeyDiceCertChain,
-    IAuthMgrAuthorization::IAuthMgrAuthorization, SignedConnectionRequest::SignedConnectionRequest,
 };
 use authmgr_common::{
     signed_connection_request::{
@@ -108,6 +108,34 @@ fn test_authmgr_init_auth_ok() {
         .initAuthentication(&ExplicitKeyDiceCertChain { diceCertChain: cert_chain }, None);
     let _challenge: [u8; TOKEN_LENGTH] =
         assert_ok!(result_init_auth, "Failed to invoke initAuthentication.");
+}
+
+#[test]
+fn test_authmgr_init_auth_with_invalid_dice_chain() {
+    // Test the IAuthMgrAuthorization AIDL interface - initAuthentication with an invalid
+    // DICE chain, expect error.
+    // Connect and send message indicating the intent to connect to the RPC service
+    let conn_rpc =
+        assert_ok!(Handle::connect(AUTHMGR_SERVICE_PORT), "Failed to connect to AuthMgr BE.");
+    let cmd_rpc = AuthMgrMessage(vec![CMD_RPC]);
+    assert_ok!(conn_rpc.send(&cmd_rpc), "Failed to send the command requesting RPC service.");
+    let cb = || {
+        let fd = conn_rpc.as_raw_fd();
+        Some(fd)
+    };
+    let rpc_session = RpcSession::new();
+    let rpc_session: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
+        rpc_session.setup_preconnected_client(cb),
+        "Failed to setup pre-connected client for the authmgr rpc service."
+    );
+
+    let result_init_auth = rpc_session
+        .initAuthentication(&ExplicitKeyDiceCertChain { diceCertChain: Vec::<u8>::new() }, None);
+    assert!(result_init_auth.is_err());
+    assert_eq!(
+        result_init_auth.err().unwrap().service_specific_error(),
+        Error::INVALID_DICE_CERT_CHAIN.0
+    );
 }
 
 #[test]
