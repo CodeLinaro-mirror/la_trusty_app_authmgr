@@ -16,6 +16,14 @@
 
 //! The implementation of the `IAuthMgrAuthorization` AIDL interface.
 //#![allow(dead_code)]
+use android_hardware_security_see_authmgr::aidl::android::hardware::security::see::authmgr::{
+    DiceLeafArtifacts::DiceLeafArtifacts,
+    DicePolicy::DicePolicy,
+    ExplicitKeyDiceCertChain::ExplicitKeyDiceCertChain,
+    IAuthMgrAuthorization::{BnAuthMgrAuthorization, IAuthMgrAuthorization},
+    SignedConnectionRequest::SignedConnectionRequest,
+};
+use android_hardware_security_see_authmgr::binder;
 use authgraph_core::key::{CertChain, InstanceIdentifier};
 use authmgr_be::{
     am_err,
@@ -24,14 +32,6 @@ use authmgr_be::{
     error::{Error, ErrorCode},
     traits::{Device, RawConnection, RpcConnection},
 };
-use authmgr_be_aidl::aidl::android::hardware::security::see::authmgr::{
-    DiceLeafArtifacts::DiceLeafArtifacts,
-    DicePolicy::DicePolicy,
-    ExplicitKeyDiceCertChain::ExplicitKeyDiceCertChain,
-    IAuthMgrAuthorization::{BnAuthMgrAuthorization, IAuthMgrAuthorization},
-    SignedConnectionRequest::SignedConnectionRequest,
-};
-use authmgr_be_aidl::binder;
 use authmgr_be_impl::mock_storage::MockPersistentStorage;
 use authmgr_common::signed_connection_request::{
     TransportID, TEMP_AUTHMGR_BE_TRANSPORT_ID, TEMP_AUTHMGR_FE_TRANSPORT_ID,
