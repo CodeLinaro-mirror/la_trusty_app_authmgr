@@ -166,11 +166,12 @@ impl UnbufferedService for AuthMgrService {
                     let authmgr_service_port_cfg = PortCfg::new_raw(AUTHMGR_SERVICE_PORT.into())
                         .allow_ta_connect()
                         .allow_ns_connect();
-                    let rpc_connection = match self.rpc_service.on_connect(
-                        &authmgr_service_port_cfg,
-                        handle,
-                        &connection.uuid,
-                    )? {
+                    let rpc_connection = match self
+                        .rpc_service
+                        .on_connect(&authmgr_service_port_cfg, handle, &connection.uuid)
+                        .inspect_err(|e| {
+                            log::debug!("error on_connection {:?}", e);
+                        })? {
                         ConnectResult::Accept(conn) => conn,
                         ConnectResult::CloseConnection => {
                             return Ok(MessageResult::CloseConnection)
