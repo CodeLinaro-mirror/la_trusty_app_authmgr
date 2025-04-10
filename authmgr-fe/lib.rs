@@ -26,9 +26,10 @@ use fake_dice_handover as dice_handover;
 use alloc::rc::Rc;
 use dice_handover::get_dice_handover;
 use hwbcc::srv::HwBccService;
-use pvmdice::PvmDice;
+use pvmdice::{PvmDice, PvmDiceThreadSafe};
 use rpcbinder::RpcServer;
 use std::ffi::CStr;
+use std::sync::{Arc, Mutex};
 use tipc::Uuid;
 use tipc::{service_dispatcher, Manager, PortCfg};
 
@@ -122,8 +123,10 @@ pub fn init_and_start_loop() {
         handover.len()
     );
 
-    let pvmdice = PvmDice::try_new(&handover).expect("Could not create pvmdice service");
-    let pvmdice_service = HwBccService::new(Rc::new(pvmdice));
+    let pvmdice = Arc::new(Mutex::new(
+        PvmDice::try_new(&handover).expect("Could not create pvmdice service"),
+    ));
+    let pvmdice_service = HwBccService::new(Rc::new(PvmDiceThreadSafe::new(pvmdice)));
 
     let pvmdice_port_cfg = PortCfg::new(HWBCC_PORT)
         .expect("PvmDice PortCfg creation to succeed")
