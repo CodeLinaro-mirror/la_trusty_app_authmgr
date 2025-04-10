@@ -1482,7 +1482,7 @@ fn authmgr_full_protocol_happy_path() {
     );
     let result_client_authz = rpc_session.authorizeAndConnectClientToTrustedService(
         &[],
-        "HelloService",
+        "android.hardware.security.IHelloWorld/default",
         &token,
         &DiceLeafArtifacts {
             diceLeaf: AidlDiceChainEntry { diceChainEntry: leaf_cert_bytes },

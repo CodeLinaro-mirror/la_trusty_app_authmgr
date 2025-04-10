@@ -40,6 +40,7 @@ MODULE_LIBRARY_DEPS += \
 	trusty/user/base/lib/authmgr-common-util-rust \
 	trusty/user/base/lib/secretkeeper/dice_policy \
 	trusty/user/base/lib/secretkeeper/dice-policy-builder \
+	trusty/user/base/lib/service_manager/client \
 	trusty/user/base/lib/tipc/rust \
 	trusty/user/base/lib/trusty-log \
 	trusty/user/base/lib/trusty-std \

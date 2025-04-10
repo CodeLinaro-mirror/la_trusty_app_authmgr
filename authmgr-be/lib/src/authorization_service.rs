@@ -42,16 +42,12 @@ use binder::SpIBinder;
 use binder::Strong;
 use log::error;
 use rpcbinder::{FileDescriptorTransportMode, RpcSession};
-use std::ffi::CStr;
+use service_manager::{service_name_to_trusty_c_port, HANDOVER_SERVICE_PREFIX};
 use std::os::fd::FromRawFd;
 use std::os::fd::OwnedFd;
 use std::sync::Arc;
 use std::sync::Mutex;
 use tipc::Handle;
-
-// TODO: b/400118241. Construct the handover service's port from the given service name.
-// For now, hardcode the port for the handover service of the HelloWorld TA.
-const HANDOVER_SERVICE_PORT: &CStr = c"com.android.trusty.rust.handover.hello.service.V1";
 
 /// Represents a per-session RPC binder object which implements the `IAuthMgrAuthorization`
 /// interface. This encapsulates the connection information as well as the global state of the
@@ -298,21 +294,26 @@ impl Device for DeviceInformation {
 
     fn handover_client_connection(
         &self,
-        _service_name: &str,
+        service_name: &str,
         client_seq_number: i32,
         client_conn_handle: Box<dyn RawConnection>,
         _is_persistent: bool,
     ) -> Result<(), Error> {
-        // TODO: b/400118241.
-        // Currently we have the port of the hand over service hardcoded to that of the example TA.
-        // Instead the AuthMgr should construct the appropriate hand over service port based on the
-        // input `service_name`.
         // TODO: We may be able to retrieve an already setup RPC session to a trusted service from
         // the cache
+        let handover_service_port_name_len = service_name.len() + HANDOVER_SERVICE_PREFIX.len();
+        let mut handover_service_port_name = String::new();
+        handover_service_port_name.try_reserve(handover_service_port_name_len)?;
+        handover_service_port_name.push_str(HANDOVER_SERVICE_PREFIX);
+        handover_service_port_name.push_str(service_name);
+        let updated_handover_service_port_name =
+            service_name_to_trusty_c_port(&handover_service_port_name).map_err(|_| {
+                am_err!(InternalError, "Failed to retrieve the handover port name.")
+            })?;
         let rpc_session = RpcSession::new();
         rpc_session.set_file_descriptor_transport_mode(FileDescriptorTransportMode::Trusty);
         let rpc_session: Strong<dyn ITrustedServicesHandover> =
-            rpc_session.setup_trusty_client(HANDOVER_SERVICE_PORT).map_err(|_e| {
+            rpc_session.setup_trusty_client(&updated_handover_service_port_name).map_err(|_e| {
                 am_err!(
                     ConnectionHandoverFailed,
                     "Failed to setup connection to the handover service."
