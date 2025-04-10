@@ -17,6 +17,10 @@
 //! Entry point to the AuthMgr BE TA library
 
 mod authorization_service;
+mod handover_service;
 pub mod server;
 #[cfg(test)]
 mod tests;
+
+pub use handover_service::default_handover_port_config;
+pub use handover_service::HandoverService;
