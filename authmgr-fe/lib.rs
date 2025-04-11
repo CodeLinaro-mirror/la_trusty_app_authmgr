@@ -15,6 +15,9 @@
  */
 
 mod accessor;
+mod authorization;
+mod error;
+
 #[cfg(not(feature = "authmgrfe_fake_dice_chain"))]
 mod dice_handover;
 
@@ -23,6 +26,8 @@ mod fake_dice_handover;
 #[cfg(feature = "authmgrfe_fake_dice_chain")]
 use fake_dice_handover as dice_handover;
 
+use crate::authorization::{authenticate_pvm, get_authmgr_fe};
+use crate::error::AuthMgrFeTrustyError;
 use alloc::rc::Rc;
 use dice_handover::get_dice_handover;
 use hwbcc::srv::HwBccService;
@@ -40,10 +45,17 @@ const SECURE_STORAGE_SERVICE_NAME: &str =
 const SECURE_STORAGE_TARGET_PORT: &CStr = c"com.android.hardware.security.see.storage";
 const HWKEY_SERVICE_NAME: &str = "android.hardware.security.see.hwcrypto.IHwCryptoKey/default";
 const HWKEY_TARGET_PORT: &CStr = c"com.android.trusty.rust.hwcryptohal.V1";
+const HELLO_WORLD_SERVICE: &str = "android.hardware.security.IHelloWorld/default";
 
 const HWBCC_PORT: &str = "com.android.trusty.hwbcc";
 
+// The IHelloWorld service only exists in secure mode as its purpose is to test
+// the e2e AuthMgr protocol.
+#[cfg(not(feature = "authmgrfe_mode_insecure"))]
+const PORT_COUNT: usize = 4;
+#[cfg(feature = "authmgrfe_mode_insecure")]
 const PORT_COUNT: usize = 3;
+
 const CONNECTION_COUNT: usize = 6;
 
 const KEYMINT_UUID: Uuid =
@@ -80,42 +92,24 @@ service_dispatcher! {
 fn add_accessor_to_authmgr_dispatcher(
     dispatcher: &mut AuthMgrFeDispatcher<PORT_COUNT>,
     service_name: &'static str,
-    target_port: &'static CStr,
-) {
+    security_config: SecurityConfig,
+) -> Result<(), AuthMgrFeTrustyError> {
     let accessor_server = RpcServer::new_per_session(move |uuid| {
-        Some(
-            AuthMgrAccessor::new_binder(service_name, get_security_config(target_port), uuid)
-                .as_binder(),
-        )
+        Some(AuthMgrAccessor::new_binder(service_name, security_config.clone(), uuid).as_binder())
     });
-    let serving_port = service_manager::service_name_to_trusty_port(service_name)
-        .expect("Port name to be derivable from service name");
+    let serving_port = service_manager::service_name_to_trusty_port(service_name)?;
 
     log::info!("Adding {} to authmgr-fe dispatcher on port {}", service_name, &serving_port);
 
-    let service_cfg =
-        PortCfg::new(serving_port).expect("Service port should be valid").allow_ta_connect();
+    let service_cfg = PortCfg::new(serving_port)?.allow_ta_connect();
 
-    dispatcher
-        .add_service(Rc::new(accessor_server), service_cfg)
-        .expect("RPC service should add to dispatcher");
+    dispatcher.add_service(Rc::new(accessor_server), service_cfg)?;
+
+    Ok(())
 }
 
-#[cfg(feature = "authmgrfe_mode_insecure")]
-fn get_security_config(target_port: &'static CStr) -> SecurityConfig {
-    log::warn!("Using authmgr-fe SecurityConfig::Insecure - no authentication or authorization for trusted services.");
-    SecurityConfig::Insecure { target_port }
-}
-
-#[cfg(not(feature = "authmgrfe_mode_insecure"))]
-fn get_security_config(_target_port: &'static CStr) -> SecurityConfig {
-    log::info!("Using authmgr-fe SecurityConfig::Secure.");
-    SecurityConfig::Secure
-}
-
-pub fn init_and_start_loop() {
-    let mut dispatcher =
-        AuthMgrFeDispatcher::<PORT_COUNT>::new().expect("Dispatcher creation should not fail");
+pub fn init_and_start_loop() -> Result<(), AuthMgrFeTrustyError> {
+    let mut dispatcher = AuthMgrFeDispatcher::<PORT_COUNT>::new()?;
 
     let handover = get_dice_handover();
     log::info!(
@@ -123,54 +117,88 @@ pub fn init_and_start_loop() {
         handover.len()
     );
 
-    let pvmdice = Arc::new(Mutex::new(
-        PvmDice::try_new(&handover).expect("Could not create pvmdice service"),
-    ));
-    let pvmdice_service = HwBccService::new(Rc::new(PvmDiceThreadSafe::new(pvmdice)));
+    let pvmdice = Arc::new(Mutex::new(PvmDice::try_new(&handover)?));
+    let pvmdice_service = HwBccService::new(Rc::new(PvmDiceThreadSafe::new(Arc::clone(&pvmdice))));
 
-    let pvmdice_port_cfg = PortCfg::new(HWBCC_PORT)
-        .expect("PvmDice PortCfg creation to succeed")
-        .allow_ta_connect()
-        .allowed_uuids(get_pvmdice_allowed_uuids());
+    let pvmdice_port_cfg =
+        PortCfg::new(HWBCC_PORT)?.allow_ta_connect().allowed_uuids(get_pvmdice_allowed_uuids());
 
-    dispatcher
-        .add_service(Rc::new(pvmdice_service), pvmdice_port_cfg)
-        .expect("PvmDice hwbcc service should be added to dispatcher");
+    dispatcher.add_service(Rc::new(pvmdice_service), pvmdice_port_cfg)?;
 
-    add_accessor_to_authmgr_dispatcher(
-        &mut dispatcher,
-        SECURE_STORAGE_SERVICE_NAME,
-        SECURE_STORAGE_TARGET_PORT,
-    );
+    if cfg!(feature = "authmgrfe_mode_insecure") {
+        let _ = add_accessor_to_authmgr_dispatcher(
+            &mut dispatcher,
+            SECURE_STORAGE_SERVICE_NAME,
+            SecurityConfig::Insecure { target_port: SECURE_STORAGE_TARGET_PORT },
+        )?;
 
-    add_accessor_to_authmgr_dispatcher(&mut dispatcher, HWKEY_SERVICE_NAME, HWKEY_TARGET_PORT);
+        let _ = add_accessor_to_authmgr_dispatcher(
+            &mut dispatcher,
+            HWKEY_SERVICE_NAME,
+            SecurityConfig::Insecure { target_port: HWKEY_TARGET_PORT },
+        )?;
+    } else {
+        let authmgr = Arc::new(Mutex::new(get_authmgr_fe()?));
+        authenticate_pvm(&mut authmgr.lock().unwrap(), &pvmdice.lock().unwrap())?;
+        log::info!("Successfully authenticated pVM");
+
+        let _ = add_accessor_to_authmgr_dispatcher(
+            &mut dispatcher,
+            SECURE_STORAGE_SERVICE_NAME,
+            SecurityConfig::Secure { authmgr: Arc::clone(&authmgr), pvmdice: Arc::clone(&pvmdice) },
+        )?;
+
+        let _ = add_accessor_to_authmgr_dispatcher(
+            &mut dispatcher,
+            HWKEY_SERVICE_NAME,
+            SecurityConfig::Secure { authmgr: Arc::clone(&authmgr), pvmdice: Arc::clone(&pvmdice) },
+        )?;
+
+        let _ = add_accessor_to_authmgr_dispatcher(
+            &mut dispatcher,
+            HELLO_WORLD_SERVICE,
+            SecurityConfig::Secure { authmgr: Arc::clone(&authmgr), pvmdice: Arc::clone(&pvmdice) },
+        )?;
+    }
 
     log::info!("Starting authmgr-fe event loop");
 
     // We provide a buffer because this Manager is handling buffered and unbuffered services.
     // On construction, the Manager will check if the buffer is sufficient for the configured
     // services.
-    Manager::<_, _, PORT_COUNT, CONNECTION_COUNT>::new_with_dispatcher(dispatcher, [0u8; 4096])
-        .expect("Service manager should be created")
-        .run_event_loop()
-        .expect("authmgr-fe event loop should not terminate")
+    Ok(Manager::<_, _, PORT_COUNT, CONNECTION_COUNT>::new_with_dispatcher(dispatcher, [0u8; 4096])?
+        .run_event_loop()?)
 }
 
+// Since tests are compiled conditionally, it's expected that
+// some imports are unused for certain builds.
+#[allow(unused_imports)]
 #[cfg(test)]
 mod tests {
     use super::*;
     use binder::IBinder;
-    use test::*;
     use service_manager::*;
-    use android_hardware_security_see_storage::aidl::android::hardware::security::see::storage::ISecureStorage::ISecureStorage;
+    use test::*;
+    use android_hardware_security_see_hwcrypto::aidl::android::hardware::security::see::hwcrypto::IHwCryptoKey::IHwCryptoKey;
+    use hello_world_trusted_aidl::aidl::android::trusty::trustedhal::IHelloWorld::IHelloWorld;
 
     test::init!();
 
+    #[cfg(feature = "authmgrfe_mode_insecure")]
     #[test]
-    fn test_get_secure_storage_binder() {
-        let ss: Result<binder::Strong<dyn ISecureStorage>, binder::StatusCode> =
-            wait_for_interface(SECURE_STORAGE_SERVICE_NAME);
+    fn test_get_hwcrypto_binder_insecure_mode() {
+        let hwcrypto: binder::Strong<dyn IHwCryptoKey> =
+            assert_ok!(wait_for_interface(HWKEY_SERVICE_NAME));
 
-        assert_ok!(ss.expect("secure storage interface to be resolved").as_binder().ping_binder());
+        assert_ok!(hwcrypto.as_binder().ping_binder());
+    }
+
+    #[cfg(not(feature = "authmgrfe_mode_insecure"))]
+    #[test]
+    fn test_get_hello_world() {
+        let hello: binder::Strong<dyn IHelloWorld> =
+            assert_ok!(wait_for_interface(HELLO_WORLD_SERVICE));
+
+        assert_ok!(hello.as_binder().ping_binder());
     }
 }

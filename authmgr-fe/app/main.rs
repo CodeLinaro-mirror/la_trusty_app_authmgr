@@ -14,11 +14,12 @@
  * limitations under the License.
  */
 
-use log::info;
-
 fn main() {
-    trusty_log::init();
-    info!("Hello from authmgr-fe!");
-    authmgr_fe::init_and_start_loop();
-    panic!("authmgr-fe terminated unexpectedly");
+    let config = trusty_log::TrustyLoggerConfig::default().with_min_level(log::Level::Info);
+
+    trusty_log::init_with_config(config);
+
+    log::info!("Hello from authmgr-fe!");
+
+    let _ = authmgr_fe::init_and_start_loop().expect("Loop should not exit");
 }
