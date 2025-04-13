@@ -902,6 +902,138 @@ fn test_authmgr_duplicate_complete_auth_after_cache_cleanup() {
 }
 
 #[test]
+fn authmgr_complete_auth_with_dice_chain_signature_error() {
+    // Test the IAuthMgrAuthorization AIDL interface - invoking completeAuthentication where the
+    // DICE chain has invalid signatures (note that although the DICE chain is passed in the
+    // initAuthentication call, the signatures are verified only in completeAuthentication, because
+    // the signature on the challenge is passed in the second call), expect error.
+    let conn_rpc =
+        assert_ok!(Handle::connect(AUTHMGR_SERVICE_PORT), "Failed to connect to AuthMgr BE.");
+    let cmd_rpc = AuthMgrMessage(vec![CMD_RPC]);
+    assert_ok!(conn_rpc.send(&cmd_rpc), "Failed to send the command requesting RPC service.");
+    let cb = || {
+        let fd = conn_rpc.as_raw_fd();
+        Some(fd)
+    };
+    let rpc_session = RpcSession::new();
+    let rpc_session: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
+        rpc_session.setup_preconnected_client(cb),
+        "Failed to setup pre-connected client for the authmgr rpc service."
+    );
+    // Create a test DICE chain with an invalid signature in the leaf certificate
+    let (_signing_key, _cdi_values, cert_chain_bytes) =
+        create_dice_cert_chain_for_guest_os(Some(SAMPLE_INSTANCE_HASH), 1);
+    let (_signing_key_diff, cdi_values_diff, _cert_chain_bytes_diff) =
+        create_dice_cert_chain_for_guest_os(None, 1);
+    let leaf_cert_bytes = create_dice_leaf_cert(cdi_values_diff, "keymint", 1);
+    let mut dice_chain =
+        assert_ok!(CertChain::from_slice(&cert_chain_bytes), "Failed to decode dice chain");
+    let leaf_cert =
+        assert_ok!(DiceChainEntry::from_slice(&leaf_cert_bytes), "Failed to decode the leaf cert");
+    if let Some(ref mut cert_chain) = dice_chain.dice_cert_chain {
+        cert_chain.push(leaf_cert);
+    } else {
+        dice_chain.dice_cert_chain = Some(vec![leaf_cert]);
+    };
+
+    let result_init_auth = rpc_session.initAuthentication(
+        &ExplicitKeyDiceCertChain {
+            diceCertChain: assert_ok!(dice_chain.to_vec(), "Failed to encode DICE cert chain."),
+        },
+        None,
+    );
+    let _challenge: [u8; TOKEN_LENGTH] =
+        assert_ok!(result_init_auth, "Failed to invoke initAuthentication.");
+
+    // Create a DICE policy
+    let constraint_spec = get_constraints_spec_for_trusty_vm();
+    let policy = assert_ok!(
+        dice_policy_builder::policy_for_dice_chain(&cert_chain_bytes, constraint_spec),
+        "Failed to building policy for pvm"
+    );
+
+    // ****** Invoke step 2 of phase 1 of the protocol ******
+    let result_complete_auth = rpc_session.completeAuthentication(
+        &SignedConnectionRequest { signedConnectionRequest: Vec::new() },
+        &DicePolicy {
+            dicePolicy: assert_ok!(policy.to_vec(), "Failed to encode DICE policy for pvm"),
+        },
+    );
+    assert!(result_complete_auth.is_err());
+    assert_eq!(
+        result_complete_auth.err().unwrap().service_specific_error(),
+        Error::INVALID_DICE_CERT_CHAIN.0
+    );
+}
+
+#[test]
+fn authmgr_complete_auth_with_invalid_signature() {
+    // Test the IAuthMgrAuthorization AIDL interface - invoking completeAuthentication with
+    // an invalid signature, expect error.
+    let conn_rpc =
+        assert_ok!(Handle::connect(AUTHMGR_SERVICE_PORT), "Failed to connect to AuthMgr BE.");
+    let cmd_rpc = AuthMgrMessage(vec![CMD_RPC]);
+    assert_ok!(conn_rpc.send(&cmd_rpc), "Failed to send the command requesting RPC service.");
+    let cb = || {
+        let fd = conn_rpc.as_raw_fd();
+        Some(fd)
+    };
+    let rpc_session = RpcSession::new();
+    let rpc_session: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
+        rpc_session.setup_preconnected_client(cb),
+        "Failed to setup pre-connected client for the authmgr rpc service."
+    );
+    // Create a test DICE chain
+    let (_signing_key, _cdi_values, cert_chain_bytes) =
+        create_dice_cert_chain_for_guest_os(Some(SAMPLE_INSTANCE_HASH), 1);
+    // Create another DICE chain and use the signing key for (invalid) signing
+    let (signing_key_diff, _cdi_values_diff, _cert_chain_bytes_diff) =
+        create_dice_cert_chain_for_guest_os(None, 1);
+
+    let result_init_auth = rpc_session.initAuthentication(
+        &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes.clone() },
+        None,
+    );
+    let challenge: [u8; TOKEN_LENGTH] =
+        assert_ok!(result_init_auth, "Failed to invoke initAuthentication.");
+    let cert_chain =
+        assert_ok!(CertChain::from_slice(&cert_chain_bytes), "Failed to decode the cert chain");
+    // Build the connection request to be signed
+    let conn_req = ConnectionRequest::new_for_ffa_transport(
+        challenge,
+        TEMP_AUTHMGR_FE_TRANSPORT_ID,
+        TEMP_AUTHMGR_BE_TRANSPORT_ID,
+    );
+    // Sign the connection request with the DICE CDI secrets
+    let ecdsa = BoringEcDsa;
+    let verify_key = assert_ok!(cert_chain.validate(&ecdsa), "Failed to validate the cert chain");
+    let signing_algorithm = verify_key.get_cose_sign_algorithm();
+    let signature = assert_ok!(
+        conn_req.sign(&signing_key_diff, &ecdsa, signing_algorithm),
+        "Failed to sign connection request"
+    );
+    // Create a DICE policy
+    let constraint_spec = get_constraints_spec_for_trusty_vm();
+    let policy = assert_ok!(
+        dice_policy_builder::policy_for_dice_chain(&cert_chain_bytes, constraint_spec),
+        "Failed to building policy for pvm"
+    );
+
+    // ****** Invoke step 2 of phase 1 of the protocol ******
+    let result_complete_auth = rpc_session.completeAuthentication(
+        &SignedConnectionRequest { signedConnectionRequest: signature },
+        &DicePolicy {
+            dicePolicy: assert_ok!(policy.to_vec(), "Failed to encode DICE policy for pvm"),
+        },
+    );
+    assert!(result_complete_auth.is_err());
+    assert_eq!(
+        result_complete_auth.err().unwrap().service_specific_error(),
+        Error::SIGNATURE_VERIFICATION_FAILED.0
+    );
+}
+
+#[test]
 fn authmgr_full_protocol_happy_path() {
     // Connect to the TA and send message indicating the intent to connect to the binder RPC service
     let conn_rpc =
