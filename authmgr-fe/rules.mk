@@ -24,21 +24,36 @@ MODULE_SRCS += \
 MODULE_CRATE_NAME := authmgr_fe
 
 MODULE_LIBRARY_DEPS += \
+	$(call FIND_CRATE,ciborium) \
+	$(call FIND_CRATE,coset) \
 	$(call FIND_CRATE,log) \
 	frameworks/native/libs/binder/trusty/rust \
 	frameworks/native/libs/binder/trusty/rust/rpcbinder \
 	trusty/user/base/interface/binder_accessor \
 	trusty/user/base/interface/secure_storage/rust \
+	trusty/user/base/lib/authgraph-rust/tests \
+	trusty/user/base/lib/hwbcc/rust \
+	trusty/user/base/lib/pvmdice \
 	trusty/user/base/lib/service_manager/client \
 	trusty/user/base/lib/tipc/rust \
 	trusty/user/base/lib/trusty-log \
 	trusty/user/base/lib/trusty-std \
+	trusty/user/base/lib/vmm_obj/rust \
 
 
 ifeq (true,$(call TOBOOL,$(AUTHMGRFE_MODE_INSECURE)))
 
 MODULE_RUSTFLAGS += \
 	--cfg 'feature="authmgrfe_mode_insecure"' \
+
+endif
+
+AUTHMGRFE_FAKE_DICE_CHAIN ?= 0
+
+ifeq (true,$(call TOBOOL,$(AUTHMGRFE_FAKE_DICE_CHAIN)))
+
+MODULE_RUSTFLAGS += \
+	--cfg 'feature="authmgrfe_fake_dice_chain"' \
 
 endif
 
