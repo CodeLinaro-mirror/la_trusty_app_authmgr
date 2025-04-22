@@ -15,18 +15,18 @@
  */
 
 //! module to support creation of handover services by providing a generic implementation.
-use authmgr_be::error::{Error, ErrorCode};
+use authmgr_be::error::ErrorCode;
 use authmgr_handover_aidl::aidl::android::trusty::handover::ITrustedServicesHandover::{
     BnTrustedServicesHandover, ITrustedServicesHandover,
 };
 use binder::ParcelFileDescriptor;
 use log::error;
 use rpcbinder::RpcServer;
-use std::ffi::CStr;
+use service_manager::service_name_to_trusty_c_port;
 use std::os::fd::AsRawFd;
 use std::sync::{Arc, Weak};
 use tipc::raw::{HandleSetWrapper, ToConnect, WorkToDo};
-use tipc::{Handle, PortCfg, Uuid};
+use tipc::{ClientIdentifier, Handle, PortCfg, TipcError, Uuid};
 use trusty_std::TryClone;
 
 const ALLOWED_UUIDS: [Uuid; 1] =
@@ -39,20 +39,17 @@ pub struct HandoverService {
     handle_set: Weak<HandleSetWrapper<RpcServer>>,
     trusted_service: Arc<RpcServer>,
     service_port_config: PortCfg,
-    // TODO b/401776482. We use Uuid as a placeholder until we can support passing the
-    // `client_seq_num`.
-    uuid: Uuid,
 }
 
 impl HandoverService {
     pub fn new_handover_session(
-        uuid: Uuid,
+        _client_id: ClientIdentifier,
         // Handleset is a weak reference to avoid potential cyclic references
         handle_set: Weak<HandleSetWrapper<RpcServer>>,
         trusted_service: Arc<RpcServer>,
         service_port_config: PortCfg,
     ) -> binder::Strong<dyn ITrustedServicesHandover> {
-        let handover_service = Self { handle_set, trusted_service, service_port_config, uuid };
+        let handover_service = Self { handle_set, trusted_service, service_port_config };
         BnTrustedServicesHandover::new_binder(handover_service, binder::BinderFeatures::default())
     }
 }
@@ -63,7 +60,7 @@ impl ITrustedServicesHandover for HandoverService {
     fn handoverConnection(
         &self,
         fd: &ParcelFileDescriptor,
-        _client_seq_num: i32,
+        client_seq_num: i64,
     ) -> binder::Result<()> {
         let raw_fd = fd.as_raw_fd();
         let handle = Handle::from_raw(raw_fd).map_err(|e| {
@@ -94,8 +91,7 @@ impl ITrustedServicesHandover for HandoverService {
             dup_handle,
             Arc::clone(&self.trusted_service),
             port_config,
-            // TODO b/401776482. We need to pass in `client_seq_num` once the bug is fixed.
-            self.uuid.clone(),
+            client_seq_num,
         );
         self.handle_set
             .upgrade()
@@ -108,6 +104,11 @@ impl ITrustedServicesHandover for HandoverService {
     }
 }
 
-pub fn default_handover_port_config(handover_port_name: &CStr) -> Result<PortCfg, Error> {
-    Ok(PortCfg::new_raw(handover_port_name.into()).allow_ta_connect().allowed_uuids(&ALLOWED_UUIDS))
+pub fn default_handover_port_config(handover_service_name: &str) -> Result<PortCfg, TipcError> {
+    Ok(PortCfg::new_raw(service_name_to_trusty_c_port(handover_service_name).map_err(|e| {
+        error!("Failed to construct the handover port name: {:?}", e);
+        TipcError::UnknownError
+    })?)
+    .allow_ta_connect()
+    .allowed_uuids(&ALLOWED_UUIDS))
 }
