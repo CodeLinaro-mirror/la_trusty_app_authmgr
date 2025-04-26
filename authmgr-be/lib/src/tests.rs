@@ -25,7 +25,9 @@ use android_hardware_security_see_authmgr::aidl::android::hardware::security::se
 use authgraph_boringssl::{BoringEcDsa, BoringRng};
 use authgraph_core::key::{CertChain, DiceChainEntry};
 use authgraph_core::traits::Rng;
-use authgraph_core_test::{create_dice_cert_chain_for_guest_os, create_dice_leaf_cert};
+use authgraph_core_test::{
+    create_dice_cert_chain_for_guest_os, create_dice_leaf_cert, TEST_OS_COMPONENT_NAME,
+};
 use authmgr_common::{
     signed_connection_request::{
         ConnectionRequest, TEMP_AUTHMGR_BE_TRANSPORT_ID, TEMP_AUTHMGR_FE_TRANSPORT_ID,
@@ -289,7 +291,7 @@ fn test_authmgr_complete_auth_ok() {
         "Failed to sign connection request"
     );
     // Create a DICE policy
-    let constraint_spec = get_constraints_spec_for_trusty_vm();
+    let constraint_spec = get_constraints_spec_for_trusty_vm(TEST_OS_COMPONENT_NAME);
     let policy = assert_ok!(
         dice_policy_builder::policy_for_dice_chain(&cert_chain_bytes, constraint_spec),
         "Failed to building policy for pvm"
@@ -349,7 +351,7 @@ fn test_authmgr_duplicate_init_auth_on_authenticated_connection() {
         "Failed to sign connection request"
     );
     // Create a DICE policy
-    let constraint_spec = get_constraints_spec_for_trusty_vm();
+    let constraint_spec = get_constraints_spec_for_trusty_vm(TEST_OS_COMPONENT_NAME);
     let policy = assert_ok!(
         dice_policy_builder::policy_for_dice_chain(&cert_chain_bytes, constraint_spec),
         "Failed to building policy for pvm"
@@ -416,7 +418,7 @@ fn test_authmgr_duplicate_init_auth_with_same_instance_id_of_authenticatd_vm_on_
         "Failed to sign connection request"
     );
     // Create a DICE policy
-    let constraint_spec = get_constraints_spec_for_trusty_vm();
+    let constraint_spec = get_constraints_spec_for_trusty_vm(TEST_OS_COMPONENT_NAME);
     let policy = assert_ok!(
         dice_policy_builder::policy_for_dice_chain(&cert_chain_bytes, constraint_spec),
         "Failed to building policy for pvm"
@@ -499,7 +501,7 @@ fn test_authmgr_duplicate_init_auth_with_diff_instance_ids_same_vm_id_of_authent
         "Failed to sign connection request"
     );
     // Create a DICE policy
-    let constraint_spec = get_constraints_spec_for_trusty_vm();
+    let constraint_spec = get_constraints_spec_for_trusty_vm(TEST_OS_COMPONENT_NAME);
     let policy = assert_ok!(
         dice_policy_builder::policy_for_dice_chain(&cert_chain_bytes, constraint_spec),
         "Failed to building policy for pvm"
@@ -655,7 +657,7 @@ fn test_authmgr_duplicate_complete_auth_on_the_same_connection() {
         "Failed to sign connection request"
     );
     // Create a DICE policy
-    let constraint_spec = get_constraints_spec_for_trusty_vm();
+    let constraint_spec = get_constraints_spec_for_trusty_vm(TEST_OS_COMPONENT_NAME);
     let policy = assert_ok!(
         dice_policy_builder::policy_for_dice_chain(&cert_chain_bytes, constraint_spec),
         "Failed to building policy for pvm"
@@ -725,7 +727,7 @@ fn test_authmgr_duplicate_complete_auth_on_new_connection() {
         "Failed to sign connection request"
     );
     // Create a DICE policy
-    let constraint_spec = get_constraints_spec_for_trusty_vm();
+    let constraint_spec = get_constraints_spec_for_trusty_vm(TEST_OS_COMPONENT_NAME);
     let policy = assert_ok!(
         dice_policy_builder::policy_for_dice_chain(&cert_chain_bytes, constraint_spec),
         "Failed to building policy for pvm"
@@ -811,7 +813,7 @@ fn test_authmgr_duplicate_complete_auth_after_cache_cleanup() {
         "Failed to sign connection request"
     );
     // Create a DICE policy
-    let constraint_spec = get_constraints_spec_for_trusty_vm();
+    let constraint_spec = get_constraints_spec_for_trusty_vm(TEST_OS_COMPONENT_NAME);
     let policy = assert_ok!(
         dice_policy_builder::policy_for_dice_chain(&cert_chain_bytes, constraint_spec),
         "Failed to building policy for pvm"
@@ -913,7 +915,7 @@ fn authmgr_complete_auth_with_dice_chain_signature_error() {
     let _challenge = assert_ok!(result_init_auth, "Failed to invoke initAuthentication.");
 
     // Create a DICE policy
-    let constraint_spec = get_constraints_spec_for_trusty_vm();
+    let constraint_spec = get_constraints_spec_for_trusty_vm(TEST_OS_COMPONENT_NAME);
     let policy = assert_ok!(
         dice_policy_builder::policy_for_dice_chain(&cert_chain_bytes, constraint_spec),
         "Failed to building policy for pvm"
@@ -977,7 +979,7 @@ fn authmgr_complete_auth_with_invalid_signature() {
         "Failed to sign connection request"
     );
     // Create a DICE policy
-    let constraint_spec = get_constraints_spec_for_trusty_vm();
+    let constraint_spec = get_constraints_spec_for_trusty_vm(TEST_OS_COMPONENT_NAME);
     let policy = assert_ok!(
         dice_policy_builder::policy_for_dice_chain(&cert_chain_bytes, constraint_spec),
         "Failed to building policy for pvm"
@@ -1070,7 +1072,7 @@ fn authmgr_complete_auth_with_non_matching_dice_chain_and_policy() {
     // Create two test DICE chains with different inputs, and corresponding DICE policies
     let (signing_key_1, _cdi_values_1, cert_chain_bytes_1) =
         create_dice_cert_chain_for_guest_os(Some(generate_random_instance_hash()), 1);
-    let constraint_spec = get_constraints_spec_for_trusty_vm();
+    let constraint_spec = get_constraints_spec_for_trusty_vm(TEST_OS_COMPONENT_NAME);
     let _policy_1 = assert_ok!(
         dice_policy_builder::policy_for_dice_chain(&cert_chain_bytes_1, constraint_spec.clone()),
         "Failed to building policy for pvm"
@@ -1141,7 +1143,7 @@ fn authmgr_rollback_protection_with_version_upgrade_for_pvm() {
     const INITIAL_SECURITY_VERSION: u64 = 1;
     let (signing_key_1, _cdi_values_1, cert_chain_bytes_1) =
         create_dice_cert_chain_for_guest_os(Some(instance_hash), INITIAL_SECURITY_VERSION);
-    let constraint_spec = get_constraints_spec_for_trusty_vm();
+    let constraint_spec = get_constraints_spec_for_trusty_vm(TEST_OS_COMPONENT_NAME);
     let policy_1 = assert_ok!(
         dice_policy_builder::policy_for_dice_chain(&cert_chain_bytes_1, constraint_spec.clone()),
         "Failed to building policy for pvm"
@@ -1301,7 +1303,7 @@ fn authmgr_rollback_protection_with_version_downgrade_for_pvm() {
     const CURRENT_SECURITY_VERSION: u64 = 3;
     let (signing_key_1, _cdi_values_1, cert_chain_bytes_1) =
         create_dice_cert_chain_for_guest_os(Some(instance_hash), CURRENT_SECURITY_VERSION);
-    let constraint_spec = get_constraints_spec_for_trusty_vm();
+    let constraint_spec = get_constraints_spec_for_trusty_vm(TEST_OS_COMPONENT_NAME);
     let policy_1 = assert_ok!(
         dice_policy_builder::policy_for_dice_chain(&cert_chain_bytes_1, constraint_spec.clone()),
         "Failed to building policy for pvm"
@@ -1343,7 +1345,7 @@ fn authmgr_rollback_protection_with_version_downgrade_for_pvm() {
 
     let (signing_key_2, _cdi_values_2, cert_chain_bytes_2) =
         create_dice_cert_chain_for_guest_os(Some(instance_hash), CURRENT_SECURITY_VERSION - 2);
-    let constraint_spec = get_constraints_spec_for_trusty_vm();
+    let constraint_spec = get_constraints_spec_for_trusty_vm(TEST_OS_COMPONENT_NAME);
     let policy_2 = assert_ok!(
         dice_policy_builder::policy_for_dice_chain(&cert_chain_bytes_2, constraint_spec),
         "Failed to building policy for pvm"
@@ -1442,7 +1444,7 @@ fn authmgr_full_protocol_happy_path() {
         "Failed to sign connection request"
     );
     // Create a DICE policy
-    let constraint_spec = get_constraints_spec_for_trusty_vm();
+    let constraint_spec = get_constraints_spec_for_trusty_vm(TEST_OS_COMPONENT_NAME);
     let policy = assert_ok!(
         dice_policy_builder::policy_for_dice_chain(&cert_chain_bytes, constraint_spec),
         "Failed to building policy for pvm"
