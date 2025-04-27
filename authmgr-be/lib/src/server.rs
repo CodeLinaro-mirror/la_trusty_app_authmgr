@@ -34,7 +34,7 @@ use tipc::{
 use trusty_std::alloc::TryAllocFrom;
 
 /// Port for the AuthMgr main service
-pub(crate) const AUTHMGR_SERVICE_PORT: &CStr = c"com.android.trusty.rust.authmgr.V1";
+pub(crate) const AUTHMGR_SERVICE_PORT: &CStr = c"ahss.authmgr.IAuthMgrAuthorization/default.bnd";
 
 /// Maximum message size.
 /// TODO: determine the size
