@@ -19,7 +19,7 @@ MODULE := $(LOCAL_DIR)
 
 
 MODULE_SRCS += \
-	$(LOCAL_DIR)/lib.rs \
+	$(LOCAL_DIR)/src/lib.rs \
 
 MODULE_CRATE_NAME := authmgr_fe
 
@@ -29,9 +29,16 @@ MODULE_LIBRARY_DEPS += \
 	$(call FIND_CRATE,log) \
 	frameworks/native/libs/binder/trusty/rust \
 	frameworks/native/libs/binder/trusty/rust/rpcbinder \
+	packages/modules/Virtualization/libs/dice/open_dice \
+	trusty/user/app/sample/hwcryptohal/aidl/rust  \
+	trusty/user/app/sample/rust-hello-world-trusted-hal/aidl \
+	trusty/user/base/interface/authmgr/rust \
 	trusty/user/base/interface/binder_accessor \
-	trusty/user/base/interface/secure_storage/rust \
+	trusty/user/base/lib/authgraph-rust/boringssl \
 	trusty/user/base/lib/authgraph-rust/tests \
+	trusty/user/base/lib/authmgr-common-rust \
+	trusty/user/base/lib/authmgr-common-util-rust \
+	trusty/user/base/lib/authmgr-fe-core-rust \
 	trusty/user/base/lib/hwbcc/rust \
 	trusty/user/base/lib/pvmdice \
 	trusty/user/base/lib/service_manager/client \
@@ -56,7 +63,6 @@ MODULE_RUSTFLAGS += \
 	--cfg 'feature="authmgrfe_fake_dice_chain"' \
 
 endif
-
 
 MODULE_RUST_TESTS := true
 
