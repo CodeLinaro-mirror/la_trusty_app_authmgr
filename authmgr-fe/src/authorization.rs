@@ -1,0 +1,143 @@
+/*
+ * Copyright (C) 2025 The Android Open Source Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+//! Implementations of authmgr_fe_core::traits and a few helper functions
+//! for use in the authmgr-fe TA.
+
+use authgraph_boringssl::{ec::BoringEcDsa, BoringRng};
+use authgraph_core::key::{CertChain, EcSignKey};
+use authmgr_fe_core::traits::{Device, ConnectionToAuthorize};
+use authmgr_fe_core::error::Error;
+use authmgr_fe_core::authorization::AuthMgrFe;
+use android_hardware_security_see_authmgr::aidl::android::hardware::security::see::authmgr::IAuthMgrAuthorization::IAuthMgrAuthorization;
+use service_manager::{wait_for_interface, service_name_to_trusty_c_port};
+use alloc::boxed::Box;
+use authmgr_common::signed_connection_request::TransportIdInfo;
+use authmgr_common::signed_connection_request::{TEMP_AUTHMGR_FE_TRANSPORT_ID, TEMP_AUTHMGR_BE_TRANSPORT_ID};
+use authmgr_common::CryptoTraitImpl;
+use authmgr_common_util::get_constraints_spec_for_trusty_vm;
+use tipc::Handle;
+use std::os::fd::{FromRawFd, OwnedFd, IntoRawFd};
+use pvmdice::PvmDice;
+use dice_policy_builder::policy_for_dice_chain;
+use diced_open_dice::DiceArtifacts;
+use coset::CborSerializable;
+use crate::error::AuthMgrFeTrustyError;
+
+pub const AUTHMGR_BE_SERVICE_NAME: &str =
+    "android.hardware.security.see.authmgr.IAuthMgrAuthorization/default";
+
+pub struct AuthMgrFeDevice;
+
+impl Device for AuthMgrFeDevice {
+    fn get_transport_id_info(&self) -> Result<TransportIdInfo, authmgr_fe_core::error::Error> {
+        // TODO: b/392905377 - Retrieve real frontend and backend transport ids
+        Ok(TransportIdInfo::FFATransportId {
+            fe_id: TEMP_AUTHMGR_FE_TRANSPORT_ID,
+            be_id: TEMP_AUTHMGR_BE_TRANSPORT_ID,
+        })
+    }
+}
+
+pub struct TrustyConnectionToAuthorize {
+    handle: Handle,
+}
+
+impl TrustyConnectionToAuthorize {
+    pub fn new() -> Result<Self, authmgr_fe_core::error::Error> {
+        let port_name = service_name_to_trusty_c_port(AUTHMGR_BE_SERVICE_NAME)
+            .map_err(|_| authmgr_fe_core::error::Error::AuthMgrBeConnectionFailed)?;
+
+        Ok(TrustyConnectionToAuthorize {
+            handle: Handle::connect(port_name.as_c_str())
+                .map_err(|_| authmgr_fe_core::error::Error::AuthMgrBeConnectionFailed)?,
+        })
+    }
+}
+
+impl From<TrustyConnectionToAuthorize> for OwnedFd {
+    fn from(conn: TrustyConnectionToAuthorize) -> OwnedFd {
+        let fd = conn.handle.into_raw_fd();
+
+        // SAFETY: The fd is open since self can only be constructed with a successful call
+        // to Handle::connect() in Self::new(). The underlying fd cannot be subsequently
+        // accessed to be closed by any public methods of Self.
+        //
+        // The fd is suitable for transferring ownership because it was obtained using
+        // Handle::into_raw_fd() which transfers ownership.
+        unsafe { OwnedFd::from_raw_fd(fd) }
+    }
+}
+
+impl ConnectionToAuthorize for TrustyConnectionToAuthorize {
+    fn send(&self, buff: &[u8]) -> Result<(), authmgr_fe_core::error::Error> {
+        self.handle
+            .send(&buff)
+            .map_err(|_| authmgr_fe_core::error::Error::AuthMgrBeConnectionFailed)
+    }
+}
+
+/// Initialize and return a new AuthmgrFe instance that can be used to authenticate
+/// this pVM and authorize client services.
+pub fn get_authmgr_fe() -> Result<AuthMgrFe, Error> {
+    let device = Box::new(AuthMgrFeDevice);
+
+    let authmgr_be: binder::Strong<dyn IAuthMgrAuthorization> =
+        wait_for_interface(AUTHMGR_BE_SERVICE_NAME)?;
+
+    let crypto = CryptoTraitImpl { ecdsa: Box::new(BoringEcDsa), rng: Box::new(BoringRng) };
+
+    Ok(AuthMgrFe::new(device, crypto, authmgr_be))
+}
+
+/// Authenticate this pVM (phase 1 of the AuthMgr protocol)
+///
+/// This function will succeed if authenticated or panic otherwise.
+/// Panicking is acceptable because we're initializing state for the core object in the AuthMgr-FE
+/// TA. The TA will exit on failure anyways.
+pub fn authenticate_pvm(
+    authmgr: &mut AuthMgrFe,
+    pvmdice: &PvmDice,
+) -> Result<(), AuthMgrFeTrustyError> {
+    let dice_chain_cbor = pvmdice.bcc().ok_or(AuthMgrFeTrustyError::UnknownError(
+        "PvmDice does not have a cert chain. Initialization should have failed.",
+    ))?;
+    let explicit_dice_chain = CertChain::from_non_explicit_key_cert_chain(dice_chain_cbor)?;
+    let guest_os_name = explicit_dice_chain
+        .get_leaf_cert_component_name()?
+        .ok_or(AuthMgrFeTrustyError::UnknownError("No component_name on leaf cert"))?;
+    let explicit_dice_chain_ser = explicit_dice_chain.to_vec()?;
+
+    let policy = policy_for_dice_chain(
+        &explicit_dice_chain_ser,
+        get_constraints_spec_for_trusty_vm(&guest_os_name),
+    )
+    .map_err(|e| {
+        log::error!("Failed to get policy for pvm dice chain {e}");
+        AuthMgrFeTrustyError::UnknownError("failed to get policy for pvm dice chain")
+    })?;
+
+    // An authgraph EcSignKey::Ed25519 is actually constructed from just the private key seed, which
+    // ends up being the first 32 bytes of the eventual private key.
+    let signing_key_seed = diced_open_dice::derive_cdi_private_key_seed(pvmdice.cdi_attest())?;
+    let signing_key = EcSignKey::Ed25519(signing_key_seed.as_array().clone());
+
+    Ok(authmgr.authenticate_pvm(
+        explicit_dice_chain_ser,
+        signing_key,
+        policy.to_vec().expect("should be able to serialize DicePolicy"),
+    )?)
+}
