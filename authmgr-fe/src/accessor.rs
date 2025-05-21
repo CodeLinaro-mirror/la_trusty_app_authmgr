@@ -106,11 +106,18 @@ impl AuthMgrAccessor {
             ok_or_eaccess!(leaf_policy.to_vec(), "Failed to serialize DICE policy")?;
 
         let client_id = self.uuid.to_string();
+        let client_id_bytes = client_id.as_bytes();
+
+        log::info!(
+            "Attempting to authorize connection for {} from caller {:02x?}",
+            self.service_name,
+            client_id_bytes,
+        );
 
         ok_or_eaccess!(
             authmgr.lock().unwrap().authorize_connection(
                 &connection_to_authorize,
-                client_id.as_bytes(),
+                client_id_bytes,
                 self.service_name,
                 dice_leaf,
                 leaf_policy_cbor,

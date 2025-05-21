@@ -101,7 +101,7 @@ impl UnbufferedService for AuthMgrService {
         handle: &Handle,
         peer: &Uuid,
     ) -> Result<ConnectResult<Self::Connection>, TipcError> {
-        debug!("Accepted AthMgr BE connection from uuid: {:?}, handle: {:?}", peer, handle);
+        debug!("Accepted AuthMgr BE connection from uuid: {:?}, handle: {:?}", peer, handle);
         Ok(ConnectResult::Accept(AuthMgrConnection {
             uuid: peer.clone(),
             pending_to_be_routed: Arc::new(Mutex::new(true)),
