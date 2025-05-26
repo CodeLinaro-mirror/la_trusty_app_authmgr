@@ -15,6 +15,7 @@
  */
 
 //! module to support creation of handover services by providing a generic implementation.
+use crate::server::get_port_cfg_for_service;
 use authmgr_be::error::ErrorCode;
 use authmgr_handover_aidl::aidl::android::trusty::handover::ITrustedServicesHandover::{
     BnTrustedServicesHandover, ITrustedServicesHandover,
@@ -22,7 +23,6 @@ use authmgr_handover_aidl::aidl::android::trusty::handover::ITrustedServicesHand
 use binder::ParcelFileDescriptor;
 use log::error;
 use rpcbinder::RpcServer;
-use service_manager::service_name_to_trusty_c_port;
 use std::os::fd::AsRawFd;
 use std::sync::{Arc, Weak};
 use tipc::raw::{HandleSetWrapper, ToConnect, WorkToDo};
@@ -105,10 +105,7 @@ impl ITrustedServicesHandover for HandoverService {
 }
 
 pub fn default_handover_port_config(handover_service_name: &str) -> Result<PortCfg, TipcError> {
-    Ok(PortCfg::new_raw(service_name_to_trusty_c_port(handover_service_name).map_err(|e| {
-        error!("Failed to construct the handover port name: {:?}", e);
-        TipcError::UnknownError
-    })?)
-    .allow_ta_connect()
-    .allowed_uuids(&ALLOWED_UUIDS))
+    Ok(get_port_cfg_for_service(handover_service_name)?
+        .allow_ta_connect()
+        .allowed_uuids(&ALLOWED_UUIDS))
 }
