@@ -40,7 +40,7 @@ use authmgr_handover_aidl::aidl::android::trusty::handover::ITrustedServicesHand
 use binder::ParcelFileDescriptor;
 use binder::SpIBinder;
 use binder::Strong;
-use log::error;
+use log::{error, info};
 use rpcbinder::{FileDescriptorTransportMode, RpcSession};
 use service_manager::{service_name_to_trusty_c_port, HANDOVER_SERVICE_PREFIX};
 use std::os::fd::FromRawFd;
@@ -144,6 +144,7 @@ impl IAuthMgrAuthorization for AuthMgrAuthorizationRPCService {
         token: &[u8; 32],
         client_dice_artifacts: &DiceLeafArtifacts,
     ) -> binder::Result<()> {
+        info!("Attempting to authorize and connect client {client_id:02x?} to {service_name}");
         let mut global_state = self.global_state.lock().unwrap();
         let mut connection_info = self.connection_information.lock().unwrap();
         global_state
@@ -156,6 +157,11 @@ impl IAuthMgrAuthorization for AuthMgrAuthorizationRPCService {
                 &client_dice_artifacts.diceLeaf.diceChainEntry,
                 &client_dice_artifacts.diceLeafPolicy.dicePolicy,
             )
+            .inspect(|_| {
+                info!(
+                    "Successfully authorized and connected client {client_id:02x?} to {service_name}"
+                );
+            })
             .map_err(|e| {
                 error!("Failed step 2 of phase 1: {:?}", e);
                 errcode_to_binder_err(e.0)

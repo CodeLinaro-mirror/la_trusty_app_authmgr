@@ -23,7 +23,7 @@ fn log_formatter(record: &log::Record) -> String {
     // line number should be present, so keeping it simple by just returning a 0.
     let line = record.line().unwrap_or(0);
     let file = record.file().unwrap_or("unknown file");
-    format!("{}: {}:{} {}\n", record.level(), file, line, record.args())
+    format!("{}: authmgr-be: {}:{} {}\n", record.level(), file, line, record.args())
 }
 
 fn main() {
