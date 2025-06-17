@@ -35,8 +35,8 @@ use pvmdice::{PvmDice, PvmDiceThreadSafe};
 use rpcbinder::RpcServer;
 use std::ffi::CStr;
 use std::sync::{Arc, Mutex};
-use tipc::Uuid;
 use tipc::{service_dispatcher, Manager, PortCfg};
+use tipc::{ClientIdentifier, Uuid};
 
 pub use accessor::{AuthMgrAccessor, SecurityConfig};
 
@@ -94,7 +94,14 @@ fn add_accessor_to_authmgr_dispatcher(
     service_name: &'static str,
     security_config: SecurityConfig,
 ) -> Result<(), AuthMgrFeTrustyError> {
-    let accessor_server = RpcServer::new_per_session(move |uuid| {
+    let accessor_server = RpcServer::new_per_session(move |client_id| {
+        let uuid = match client_id {
+            ClientIdentifier::UUID(uuid) => uuid,
+            _ => {
+                log::error!("Expected a Uuid as client id, got: {:?}", client_id);
+                return None;
+            }
+        };
         Some(AuthMgrAccessor::new_binder(service_name, security_config.clone(), uuid).as_binder())
     });
     let serving_port = service_manager::service_name_to_trusty_port(service_name)?;

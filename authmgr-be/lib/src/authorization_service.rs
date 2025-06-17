@@ -301,7 +301,7 @@ impl Device for DeviceInformation {
     fn handover_client_connection(
         &self,
         service_name: &str,
-        client_seq_number: i32,
+        client_seq_number: i64,
         client_conn_handle: Box<dyn RawConnection>,
         _is_persistent: bool,
     ) -> Result<(), Error> {
