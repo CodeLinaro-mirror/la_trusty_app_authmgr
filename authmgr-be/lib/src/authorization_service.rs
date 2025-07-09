@@ -32,8 +32,11 @@ use authmgr_be::{
     traits::{Device, RawConnection, RpcConnection},
 };
 use authmgr_be_impl::mock_storage::MockPersistentStorage;
-use authmgr_common::signed_connection_request::{
-    TransportID, TEMP_AUTHMGR_BE_TRANSPORT_ID, TEMP_AUTHMGR_FE_TRANSPORT_ID,
+use authmgr_common::{
+    signed_connection_request::{
+        Challenge, TransportID, TEMP_AUTHMGR_BE_TRANSPORT_ID, TEMP_AUTHMGR_FE_TRANSPORT_ID,
+    },
+    Token,
 };
 use authmgr_handover_aidl::aidl::android::trusty::handover::ITrustedServicesHandover::ITrustedServicesHandover;
 use binder::ParcelFileDescriptor;
@@ -104,7 +107,7 @@ impl IAuthMgrAuthorization for AuthMgrAuthorizationRPCService {
         &self,
         dice_cert_chain: &ExplicitKeyDiceCertChain,
         instance_id: Option<&[u8]>,
-    ) -> binder::Result<[u8; 32]> {
+    ) -> binder::Result<Challenge> {
         let mut global_state = self.global_state.lock().unwrap();
         let connection_info = self.connection_information.lock().unwrap();
         global_state
@@ -140,7 +143,7 @@ impl IAuthMgrAuthorization for AuthMgrAuthorizationRPCService {
         &self,
         client_id: &[u8],
         service_name: &str,
-        token: &[u8; 32],
+        token: &Token,
         client_dice_artifacts: &DiceLeafArtifacts,
     ) -> binder::Result<()> {
         info!("Attempting to authorize and connect client {client_id:02x?} to {service_name}");
