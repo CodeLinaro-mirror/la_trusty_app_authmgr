@@ -58,6 +58,10 @@ use trusty_std::alloc::TryAllocFrom;
 // (instance id) for each test vm context "stored" in AuthMgrBE storage, in order to avoid multiple
 // tests interfering with each other.
 
+// TODO: b/428305572 - we use this simple internal AIDL service to test the AuthMgr connection
+// handover. This should be replaced by a vendor stable trusted service like HWCrypto.
+const HELLO_WORLD_TRUSTED_SERVICE_NAME: &str = "android.trusty.IHelloWorld/default";
+
 test::init!();
 
 #[test]
@@ -1492,7 +1496,7 @@ fn authmgr_full_protocol_happy_path() {
     );
     let result_client_authz = rpc_session.authorizeAndConnectClientToTrustedService(
         &[],
-        "android.hardware.security.IHelloWorld/default",
+        HELLO_WORLD_TRUSTED_SERVICE_NAME,
         &token,
         &DiceLeafArtifacts {
             diceLeaf: AidlDiceChainEntry { diceChainEntry: leaf_cert_bytes },
@@ -1608,7 +1612,7 @@ fn authmgr_full_protocol_with_policy_matching() {
     );
     let result_client_authz = rpc_session.authorizeAndConnectClientToTrustedService(
         &[],
-        "android.hardware.security.IHelloWorld/default",
+        HELLO_WORLD_TRUSTED_SERVICE_NAME,
         &token,
         &DiceLeafArtifacts {
             diceLeaf: AidlDiceChainEntry { diceChainEntry: leaf_cert_bytes },
