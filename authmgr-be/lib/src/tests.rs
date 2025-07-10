@@ -778,7 +778,7 @@ fn test_authmgr_duplicate_complete_auth_on_new_connection() {
         },
     );
     let expected_err =
-        binder::Status::new_service_specific_error(Error::INSTANCE_ALREADY_AUTHENTICATED.0, None);
+        binder::Status::new_service_specific_error(Error::AUTHENTICATION_NOT_STARTED.0, None);
     assert_eq!(result_complete_auth_2.err(), Some(expected_err));
 }
 
