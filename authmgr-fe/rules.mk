@@ -64,6 +64,13 @@ MODULE_RUSTFLAGS += \
 
 endif
 
+ifeq (true,$(call TOBOOL,$(AUTHMGRFE_LAZY_PHASE_1)))
+
+MODULE_RUSTFLAGS += \
+	--cfg 'feature="authmgrfe_lazy_phase_1"' \
+
+endif
+
 MODULE_RUST_TESTS := true
 
 MANIFEST := $(LOCAL_DIR)/manifest.json

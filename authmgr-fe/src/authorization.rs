@@ -135,9 +135,9 @@ pub fn authenticate_pvm(
     let signing_key_seed = diced_open_dice::derive_cdi_private_key_seed(pvmdice.cdi_attest())?;
     let signing_key = EcSignKey::Ed25519(signing_key_seed.as_array().clone());
 
-    Ok(authmgr.authenticate_pvm(
-        explicit_dice_chain_ser,
-        signing_key,
-        policy.to_vec().expect("should be able to serialize DicePolicy"),
-    )?)
+    let success =
+        authmgr.authenticate_pvm(explicit_dice_chain_ser, signing_key, policy.to_vec()?)?;
+    log::info!("authmgr protocol phase 1 succeeded. pVM is authenticated.");
+
+    Ok(success)
 }

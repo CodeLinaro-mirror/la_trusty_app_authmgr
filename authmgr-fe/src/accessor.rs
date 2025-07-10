@@ -14,12 +14,13 @@
  * limitations under the License.
  */
 
-use crate::authorization::TrustyConnectionToAuthorize;
+use crate::authorization::{authenticate_pvm, TrustyConnectionToAuthorize};
 use alloc::sync::Arc;
 use authgraph_core::key::DiceChainEntry;
 use authmgr_common_util::get_constraint_spec_for_static_trusty_ta;
 use authmgr_common_util::policy_for_dice_node;
 use authmgr_fe_core::authorization::AuthMgrFe;
+use authmgr_fe_core::error::Error as AuthMgrFeCoreError;
 use binder::{BinderFeatures, Interface, ParcelFileDescriptor, Status, StatusCode};
 use coset::CborSerializable;
 use pvmdice::PvmDice;
@@ -91,20 +92,45 @@ impl AuthMgrAccessor {
 
         let dice_cbor = ok_or_eaccess!(
             pvmdice.lock().unwrap().derive_dice_cert_for_ta(self.uuid.clone()),
-            "Failed to dervice TA DICE cert"
+            "Failed to derive TA DICE cert"
         )?;
-        let dice_leaf = ok_or_eaccess!(
-            DiceChainEntry::from_slice(&dice_cbor),
-            "Failed to deserialize TA DICE cert"
-        )?;
-        let constraint_spec = get_constraint_spec_for_static_trusty_ta();
-        let leaf_policy = ok_or_eaccess!(
-            policy_for_dice_node(&dice_leaf, constraint_spec),
-            "Failed to build DICE policy"
-        )?;
-        let leaf_policy_cbor =
-            ok_or_eaccess!(leaf_policy.to_vec(), "Failed to serialize DICE policy")?;
 
+        match &self.try_authorize_connection(&authmgr, &connection_to_authorize, &dice_cbor) {
+            Ok(_) => (),
+            Err(AuthMgrFeCoreError::AuthMgrFeNotAuthenticated) => {
+                log::info!(
+                    "Not authenticated but attempting to authorize a new connection. \
+                Trying to authenticate (phase 1) before retrying authorization (phase 2)."
+                );
+                // Note that this is only sound because we know trusty user space is
+                // single threaded and all the calls in this method are blocking.
+                // Otherwise we'd have a race where multiple threads could try to
+                // re-authenticate the pVM which the backend may treat as an error.
+                ok_or_eaccess!(
+                    authenticate_pvm(&mut authmgr.lock().unwrap(), &pvmdice.lock().unwrap()),
+                    "pVM auth failed"
+                )?;
+                ok_or_eaccess!(
+                    self.try_authorize_connection(&authmgr, &connection_to_authorize, &dice_cbor),
+                    "Authorization failed"
+                )?
+            }
+            Err(e) => ok_or_eaccess!(Err(e), "Authorization failed")?,
+        };
+
+        Ok(ParcelFileDescriptor::new(connection_to_authorize))
+    }
+
+    fn try_authorize_connection(
+        &self,
+        authmgr: &Arc<Mutex<AuthMgrFe>>,
+        connection_to_authorize: &TrustyConnectionToAuthorize,
+        dice_cbor: &[u8],
+    ) -> Result<(), AuthMgrFeCoreError> {
+        let dice_leaf = DiceChainEntry::from_slice(&dice_cbor)?;
+        let constraint_spec = get_constraint_spec_for_static_trusty_ta();
+        let leaf_policy = policy_for_dice_node(&dice_leaf, constraint_spec)?;
+        let leaf_policy_cbor = leaf_policy.to_vec()?;
         let client_id = self.uuid.to_string();
         let client_id_bytes = client_id.as_bytes();
 
@@ -114,20 +140,22 @@ impl AuthMgrAccessor {
             client_id_bytes,
         );
 
-        ok_or_eaccess!(
-            authmgr.lock().unwrap().authorize_connection(
-                &connection_to_authorize,
+        authmgr
+            .lock()
+            .unwrap()
+            .authorize_connection(
+                connection_to_authorize,
                 client_id_bytes,
                 self.service_name,
                 dice_leaf,
                 leaf_policy_cbor,
-            ),
-            "Authorization failed"
-        )?;
-
-        log::info!("Successfully authorized connection to {} for {client_id:?}", self.service_name);
-
-        Ok(ParcelFileDescriptor::new(connection_to_authorize))
+            )
+            .inspect(|_| {
+                log::info!(
+                    "Successfully authorized connection to {} for {client_id:?}",
+                    self.service_name
+                )
+            })
     }
 }
 
