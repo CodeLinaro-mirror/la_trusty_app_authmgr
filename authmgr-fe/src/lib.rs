@@ -146,8 +146,14 @@ pub fn init_and_start_loop() -> Result<(), AuthMgrFeTrustyError> {
         )?;
     } else {
         let authmgr = Arc::new(Mutex::new(get_authmgr_fe()?));
-        authenticate_pvm(&mut authmgr.lock().unwrap(), &pvmdice.lock().unwrap())?;
-        log::info!("Successfully authenticated pVM");
+
+        if cfg!(feature = "authmgrfe_lazy_phase_1") {
+            log::info!(
+                "authmgr protocol phase 1 deferred because lazy pVM authentication was configured."
+            );
+        } else {
+            authenticate_pvm(&mut authmgr.lock().unwrap(), &pvmdice.lock().unwrap())?;
+        }
 
         let _ = add_accessor_to_authmgr_dispatcher(
             &mut dispatcher,
