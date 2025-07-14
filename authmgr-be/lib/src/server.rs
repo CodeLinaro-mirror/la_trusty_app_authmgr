@@ -18,12 +18,13 @@
 use crate::authorization_service::{
     AuthMgrAuthorizationRPCService, AuthMgrGlobalState, RawConnectionInformation,
 };
+use crate::dice_policy_matching_service::DICEPolicyMatchingService;
 use authmgr_common::{
     signed_connection_request::TEMP_AUTHMGR_FE_TRANSPORT_ID, CMD_RAW, CMD_RPC, TOKEN_LENGTH,
 };
 use log::{debug, error};
 use rpcbinder::{RpcServer, RpcServerConnection};
-use std::ffi::CStr;
+use service_manager::service_name_to_trusty_c_port;
 use std::sync::Mutex;
 use std::sync::{Arc, Weak};
 use tipc::raw::{EventLoop, HandleSetWrapper};
@@ -34,27 +35,31 @@ use tipc::{
 use trusty_std::alloc::TryAllocFrom;
 
 /// Port for the AuthMgr main service
-pub(crate) const AUTHMGR_SERVICE_PORT: &CStr = c"ahss.authmgr.IAuthMgrAuthorization/default.bnd";
+pub const AUTHMGR_SERVICE_NAME: &str =
+    "android.hardware.security.see.authmgr.IAuthMgrAuthorization/default";
+
+/// Port for the AuthMgr policy matching service
+pub const AUTHMGR_POLICY_SERVICE_NAME: &str = "android.trusty.IAuthMgrDICEPolicyMatching/default";
 
 /// Maximum message size.
 /// TODO: determine the size
 const MAX_MSG_SIZE: usize = 4000;
 
 /// Represents the main AuthMgr service encapsulating the global state which is also shared with the
-/// `AuthMgrAuthorizationRPCService`.
+/// `AuthMgrAuthorizationRPCService` and `DICEPolicyMatchingService`.
 pub struct AuthMgrService {
     global_state: Arc<Mutex<AuthMgrGlobalState>>,
-    rpc_service: Arc<RpcServer>,
+    authorization_rpc_service: Arc<RpcServer>,
     handle_set: Weak<HandleSetWrapper<AuthMgrServices>>,
 }
 
 impl AuthMgrService {
     fn new(
         global_state: Arc<Mutex<AuthMgrGlobalState>>,
-        rpc_service: Arc<RpcServer>,
+        authorization_rpc_service: Arc<RpcServer>,
         handle_set: Weak<HandleSetWrapper<AuthMgrServices>>,
     ) -> Self {
-        AuthMgrService { global_state, rpc_service, handle_set }
+        AuthMgrService { global_state, authorization_rpc_service, handle_set }
     }
 }
 
@@ -162,12 +167,15 @@ impl UnbufferedService for AuthMgrService {
                     Ok(MessageResult::CloseConnection)
                 }
                 CMD_RPC => {
-                    debug!("It's a request for a RPC binder connection.");
-                    let authmgr_service_port_cfg = PortCfg::new_raw(AUTHMGR_SERVICE_PORT.into())
+                    debug!(
+                        "It's a request for a RPC binder connection to the authorization
+                     service."
+                    );
+                    let authmgr_service_port_cfg = get_port_cfg_for_service(AUTHMGR_SERVICE_NAME)?
                         .allow_ta_connect()
                         .allow_ns_connect();
                     let rpc_connection = match self
-                        .rpc_service
+                        .authorization_rpc_service
                         .on_connect(&authmgr_service_port_cfg, handle, &connection.uuid)
                         .inspect_err(|e| {
                             log::debug!("error on_connection {:?}", e);
@@ -177,11 +185,16 @@ impl UnbufferedService for AuthMgrService {
                             return Ok(MessageResult::CloseConnection)
                         }
                     };
-                    debug!("AuthMgr RPC service.on_connect returned. Adding to the handle set.");
+                    debug!(
+                        "on_connect returned for the authorization service.
+                     Adding to the handle set."
+                    );
                     self.handle_set.upgrade().ok_or(TipcError::InvalidData)?.add_connection(
                         AuthMgrServicesConnection::RpcService(rpc_connection),
                         handle.try_clone()?,
-                        Arc::new(AuthMgrServices::RpcService(Arc::clone(&self.rpc_service))),
+                        Arc::new(AuthMgrServices::RpcService(Arc::clone(
+                            &self.authorization_rpc_service,
+                        ))),
                     )?;
                     *connection_pending_to_be_routed = false;
                     // Close the handle registered in the handle set
@@ -265,8 +278,8 @@ impl UnbufferedService for AuthMgrServices {
                 }
             }
 
-            AuthMgrServices::RpcService(authmgr_rpc_service) => {
-                match authmgr_rpc_service.on_connect(port, handle, peer) {
+            AuthMgrServices::RpcService(rpc_service) => {
+                match rpc_service.on_connect(port, handle, peer) {
                     Ok(conn_result) => match conn_result {
                         ConnectResult::Accept(conn) => Ok(ConnectResult::Accept(conn.into())),
                         ConnectResult::CloseConnection => Ok(ConnectResult::CloseConnection),
@@ -289,7 +302,7 @@ impl UnbufferedService for AuthMgrServices {
                 handle,
                 buffer,
             ),
-            AuthMgrServices::RpcService(authmgr_rpc_service) => authmgr_rpc_service.on_message(
+            AuthMgrServices::RpcService(rpc_service) => rpc_service.on_message(
                 connection.try_into().map_err(|_| TipcError::InvalidData)?,
                 handle,
                 buffer,
@@ -305,24 +318,52 @@ pub fn main_loop() -> Result<(), TipcError> {
         TipcError::UnknownError
     })?;
     let global_state = Arc::new(Mutex::new(global_state));
-    let gs_clone = Arc::clone(&global_state);
-    let authmgr_service_port_cfg =
-        PortCfg::new_raw(AUTHMGR_SERVICE_PORT.into()).allow_ta_connect().allow_ns_connect();
+    let gs_clone_for_policy_matching_service = Arc::clone(&global_state);
+    let gs_clone_for_main_service = Arc::clone(&global_state);
 
-    let cb_per_session = move |_uuid| {
+    let cb_per_authorization_session = move |_uuid| {
         AuthMgrAuthorizationRPCService::new_authorization_session(Arc::clone(&global_state))
     };
-    let authmgr_authorization_rpc_server = RpcServer::new_per_session(cb_per_session);
+    let authorization_rpc_server = RpcServer::new_per_session(cb_per_authorization_session);
+
+    let cb_per_policy_matching_session = move |_uuid| {
+        DICEPolicyMatchingService::new_policy_matching_session(Arc::clone(
+            &gs_clone_for_policy_matching_service,
+        ))
+    };
+    let policy_matching_rpc_server = RpcServer::new_per_session(cb_per_policy_matching_session);
+
     let authmgr_service = AuthMgrService::new(
-        gs_clone,
-        Arc::new(authmgr_authorization_rpc_server),
+        gs_clone_for_main_service,
+        Arc::new(authorization_rpc_server),
         Arc::downgrade(&handle_set_wrapper),
     );
-
-    let _port_wrapper = handle_set_wrapper.add_port(
+    let authmgr_service_port_cfg =
+        get_port_cfg_for_service(AUTHMGR_SERVICE_NAME)?.allow_ta_connect().allow_ns_connect();
+    let _port_wrapper_1 = handle_set_wrapper.add_port(
         &authmgr_service_port_cfg,
         Arc::new(AuthMgrServices::InitService(Arc::new(authmgr_service))),
     )?;
+
+    let authmgr_policy_service_port_cfg =
+        get_port_cfg_for_service(AUTHMGR_POLICY_SERVICE_NAME)?.allow_ta_connect();
+    let _port_wrapper_2 = handle_set_wrapper.add_port(
+        &authmgr_policy_service_port_cfg,
+        Arc::new(AuthMgrServices::RpcService(Arc::new(policy_matching_rpc_server))),
+    )?;
+
     let event_loop = EventLoop::new(handle_set_wrapper.clone());
     event_loop.run()
+}
+
+/// A util function to get an instance of `PortCfg`, given the service name
+pub fn get_port_cfg_for_service(service_name: &str) -> Result<PortCfg, TipcError> {
+    let port_cstr = service_name_to_trusty_c_port(service_name).map_err(|e| {
+        error!(
+            "Could not retrieve the port name for the service: {} due to: {:?}",
+            service_name, e
+        );
+        TipcError::UnknownError
+    })?;
+    Ok(PortCfg::new_raw(port_cstr))
 }
