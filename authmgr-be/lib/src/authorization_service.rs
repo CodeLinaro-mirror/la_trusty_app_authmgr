@@ -15,7 +15,6 @@
  */
 
 //! The implementation of the `IAuthMgrAuthorization` AIDL interface.
-//#![allow(dead_code)]
 use android_hardware_security_see_authmgr::aidl::android::hardware::security::see::authmgr::{
     DiceLeafArtifacts::DiceLeafArtifacts,
     DicePolicy::DicePolicy,
