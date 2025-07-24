@@ -27,13 +27,16 @@ use authgraph_core::key::{CertChain, InstanceIdentifier};
 use authmgr_be::{
     am_err,
     authorization::AuthMgrBE,
-    data_structures::{AuthenticatedConnectionState, MemoryLimits},
+    data_structures::{ConnectionAuthState, MemoryLimits},
     error::{Error, ErrorCode},
     traits::{Device, RawConnection, RpcConnection},
 };
 use authmgr_be_impl::mock_storage::MockPersistentStorage;
-use authmgr_common::signed_connection_request::{
-    TransportID, TEMP_AUTHMGR_BE_TRANSPORT_ID, TEMP_AUTHMGR_FE_TRANSPORT_ID,
+use authmgr_common::{
+    signed_connection_request::{
+        Challenge, TransportID, TEMP_AUTHMGR_BE_TRANSPORT_ID, TEMP_AUTHMGR_FE_TRANSPORT_ID,
+    },
+    Token,
 };
 use authmgr_handover_aidl::aidl::android::trusty::handover::ITrustedServicesHandover::ITrustedServicesHandover;
 use binder::ParcelFileDescriptor;
@@ -70,7 +73,7 @@ impl AuthMgrAuthorizationRPCService {
         global_state: Arc<Mutex<AuthMgrGlobalState>>,
     ) -> Option<SpIBinder> {
         let connection_information =
-            RpcConnectionInformation::new(TEMP_AUTHMGR_FE_TRANSPORT_ID, None);
+            RpcConnectionInformation::new(TEMP_AUTHMGR_FE_TRANSPORT_ID, ConnectionAuthState::None);
         let authmgr_authorization = AuthMgrAuthorizationRPCService {
             global_state,
             connection_information: Arc::new(Mutex::new(connection_information)),
@@ -104,12 +107,12 @@ impl IAuthMgrAuthorization for AuthMgrAuthorizationRPCService {
         &self,
         dice_cert_chain: &ExplicitKeyDiceCertChain,
         instance_id: Option<&[u8]>,
-    ) -> binder::Result<[u8; 32]> {
+    ) -> binder::Result<Challenge> {
         let mut global_state = self.global_state.lock().unwrap();
-        let connection_info = self.connection_information.lock().unwrap();
+        let mut connection_info = self.connection_information.lock().unwrap();
         global_state
             .authmgr_core
-            .init_authentication(&*connection_info, &dice_cert_chain.diceCertChain, instance_id)
+            .init_authentication(&mut *connection_info, &dice_cert_chain.diceCertChain, instance_id)
             .map_err(|e| {
                 error!("Failed step 1 of phase 1: {:?}", e);
                 errcode_to_binder_err(e.0)
@@ -140,7 +143,7 @@ impl IAuthMgrAuthorization for AuthMgrAuthorizationRPCService {
         &self,
         client_id: &[u8],
         service_name: &str,
-        token: &[u8; 32],
+        token: &Token,
         client_dice_artifacts: &DiceLeafArtifacts,
     ) -> binder::Result<()> {
         info!("Attempting to authorize and connect client {client_id:02x?} to {service_name}");
@@ -207,15 +210,12 @@ impl AuthMgrGlobalState {
 
 pub struct RpcConnectionInformation {
     transport_id: TransportID,
-    connection_state: Option<AuthenticatedConnectionState>,
+    connection_state: ConnectionAuthState,
 }
 
 impl RpcConnectionInformation {
     /// Constructor
-    pub fn new(
-        transport_id: TransportID,
-        connection_state: Option<AuthenticatedConnectionState>,
-    ) -> Self {
+    pub fn new(transport_id: TransportID, connection_state: ConnectionAuthState) -> Self {
         RpcConnectionInformation { transport_id, connection_state }
     }
 }
@@ -225,27 +225,16 @@ impl RpcConnection for RpcConnectionInformation {
         Ok(self.transport_id)
     }
 
-    fn store_authenticated_state(
-        &mut self,
-        connection_state: AuthenticatedConnectionState,
-    ) -> Result<(), Error> {
-        self.connection_state = Some(connection_state);
-        Ok(())
+    fn set_current_auth_state(&mut self, auth_state: ConnectionAuthState) {
+        self.connection_state = auth_state;
     }
 
-    fn get_authenticated_state(&self) -> Result<Option<&AuthenticatedConnectionState>, Error> {
-        Ok(self.connection_state.as_ref())
+    fn current_auth_state(&self) -> Result<&ConnectionAuthState, Error> {
+        Ok(&self.connection_state)
     }
 
-    fn get_mutable_authenticated_state(
-        &mut self,
-    ) -> Result<Option<&mut AuthenticatedConnectionState>, Error> {
-        Ok((self.connection_state).as_mut())
-    }
-
-    fn remove_authenticated_state(&mut self) -> Result<(), Error> {
-        self.connection_state = None;
-        Ok(())
+    fn current_mut_auth_state(&mut self) -> Result<&mut ConnectionAuthState, Error> {
+        Ok(&mut self.connection_state)
     }
 }
 
