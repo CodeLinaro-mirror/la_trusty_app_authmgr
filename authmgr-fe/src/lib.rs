@@ -178,15 +178,13 @@ pub fn init_and_start_loop() -> Result<(), AuthMgrFeTrustyError> {
         .run_event_loop()?)
 }
 
-// Since tests are compiled conditionally, it's expected that
-// some imports are unused for certain builds.
-#[allow(unused_imports)]
 #[cfg(test)]
 mod tests {
     use super::*;
     use binder::IBinder;
     use service_manager::*;
     use test::*;
+    use android_hardware_security_see_storage::aidl::android::hardware::security::see::storage::ISecureStorage::ISecureStorage;
     use android_hardware_security_see_hwcrypto::aidl::android::hardware::security::see::hwcrypto::IHwCryptoKey::IHwCryptoKey;
 
     test::init!();
@@ -197,5 +195,13 @@ mod tests {
             assert_ok!(wait_for_interface(HWCRYPTO_SERVICE_NAME));
 
         assert_ok!(hwcrypto.as_binder().ping_binder());
+    }
+
+    #[test]
+    fn test_get_secure_storage_binder() {
+        let ss: binder::Strong<dyn ISecureStorage> =
+            assert_ok!(wait_for_interface(SECURE_STORAGE_SERVICE_NAME));
+
+        assert_ok!(ss.as_binder().ping_binder());
     }
 }
