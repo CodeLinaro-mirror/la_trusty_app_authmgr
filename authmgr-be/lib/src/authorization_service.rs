@@ -279,13 +279,6 @@ impl Device for DeviceInformation {
         Ok(TEMP_AUTHMGR_BE_TRANSPORT_ID)
     }
 
-    fn is_persistent_instance(&self, _instance_id: &InstanceIdentifier) -> Result<bool, Error> {
-        // TODO: 399707150
-        // In the scope of Android 16, we support only persistent instances created in the factory.
-        // Therefore, we can simply return true here.
-        Ok(true)
-    }
-
     fn handover_client_connection(
         &self,
         service_name: &str,
