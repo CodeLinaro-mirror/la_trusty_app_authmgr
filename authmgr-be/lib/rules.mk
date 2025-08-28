@@ -29,6 +29,7 @@ MODULE_LIBRARY_DEPS += \
 	frameworks/native/libs/binder/trusty/rust/binder_rpc_server \
 	frameworks/native/libs/binder/trusty/rust/rpcbinder \
 	trusty/user/base/interface/authmgr/rust \
+	trusty/user/app/sample/hwcryptohal/aidl/rust  \
 	trusty/user/app/sample/rust-hello-world-trusted-hal/aidl \
 	trusty/user/base/interface/authmgr-dice-policy-matching/aidl \
 	trusty/user/base/interface/authmgr-handover/aidl \
