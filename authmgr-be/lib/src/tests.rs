@@ -41,12 +41,6 @@ use authmgr_common_util::{
 };
 use binder::Strong;
 use coset::CborSerializable;
-use authmgr_dice_policy_matching_aidl::aidl::android::trusty::dice::policy::matching::{
-    PolicyMatchingResult::PolicyMatchingResult,
-};
-use hello_world_trusted_aidl::aidl::android::trusty::trustedhal::{
-    IHelloWorld::IHelloWorld,
-};
 use rpcbinder::RpcSession;
 use service_manager::{service_name_to_trusty_c_port};
 use std::ffi::CString;
@@ -61,10 +55,6 @@ use trusty_std::alloc::TryAllocFrom;
 // tests interfering with each other.
 
 // TODO: b/432561840 - apply the refactoring listed in this parent bug.
-
-// TODO: b/428305572 - we use this simple internal AIDL service to test the AuthMgr connection
-// handover. This should be replaced by a vendor stable trusted service like HWCrypto.
-const HELLO_WORLD_TRUSTED_SERVICE_NAME: &str = "android.trusty.IHelloWorld/default";
 
 const HWCRYPTO_TRUSTED_SERVICE_NAME: &str =
     "android.hardware.security.see.hwcrypto.IHwCryptoKey/default";
@@ -1420,119 +1410,6 @@ fn authmgr_rollback_protection_with_version_downgrade_for_pvm() {
     assert_eq!(result_complete_auth_2.err(), Some(expected_err));
 }
 
-// TODO: b/428305572 - remove the HelloWorld service from VTS tests as it is not a vendor stable API
-#[test]
-fn authmgr_full_protocol_happy_path() {
-    // Connect to the TA and send message indicating the intent to connect to the binder RPC service
-    let conn_rpc =
-        assert_ok!(Handle::connect(&get_authmgr_port_name()), "Failed to connect to AuthMgr BE.");
-    let cmd_rpc = AuthMgrMessage(vec![CMD_RPC]);
-    assert_ok!(conn_rpc.send(&cmd_rpc), "Failed to send the command requesting RPC service.");
-    let cb = || {
-        let fd = conn_rpc.as_raw_fd();
-        Some(fd)
-    };
-    let rpc_session = RpcSession::new();
-    let rpc_session: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
-        rpc_session.setup_preconnected_client(cb),
-        "Failed to setup pre-connected client for the authmgr rpc service."
-    );
-    // Create a test DICE chain (with CDI secrets for signing) with an instance hash in vm_entry
-    let (signing_key, cdi_values, cert_chain_bytes) =
-        create_dice_cert_chain_for_guest_os(Some(generate_random_instance_hash()), 1);
-    let result_init_auth = rpc_session.initAuthentication(
-        &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes.clone() },
-        None,
-    );
-    let challenge = assert_ok!(result_init_auth, "Failed to invoke initAuthentication.");
-
-    let cert_chain =
-        assert_ok!(CertChain::from_slice(&cert_chain_bytes), "Failed to decode the cert chain");
-    // Build the connection request to be signed
-    let conn_req = ConnectionRequest::new_for_ffa_transport(
-        challenge,
-        TEMP_AUTHMGR_FE_TRANSPORT_ID,
-        TEMP_AUTHMGR_BE_TRANSPORT_ID,
-    );
-    // Sign the connection request with the DICE CDI secrets
-    let ecdsa = BoringEcDsa;
-    let verify_key = assert_ok!(cert_chain.validate(&ecdsa), "Failed to validate the cert chain");
-    let signing_algorithm = verify_key.get_cose_sign_algorithm();
-    let signature = assert_ok!(
-        conn_req.sign(&signing_key, &ecdsa, signing_algorithm),
-        "Failed to sign connection request"
-    );
-    // Create a DICE policy
-    let constraint_spec = get_constraints_spec_for_trusty_vm(TEST_OS_COMPONENT_NAME);
-    let policy = assert_ok!(
-        dice_policy_builder::policy_for_dice_chain(&cert_chain_bytes, constraint_spec),
-        "Failed to building policy for pvm"
-    );
-
-    //  Invoke step 2 of phase 1 of the protocol
-    let result_complete_auth = rpc_session.completeAuthentication(
-        &SignedConnectionRequest { signedConnectionRequest: signature },
-        &DicePolicy {
-            dicePolicy: assert_ok!(policy.to_vec(), "Failed to encode DICE policy for pvm"),
-        },
-    );
-    assert_ok!(result_complete_auth);
-
-    // Connect to the TA and send a message indicating the intent establish a raw connection and
-    // send a token
-    let conn_raw =
-        assert_ok!(Handle::connect(&get_authmgr_port_name()), "Failed to setup a raw connection");
-    let mut token = [0u8; TOKEN_LENGTH];
-    let boring_rng = BoringRng;
-    boring_rng.fill_bytes(&mut token);
-    let mut msg = Vec::<u8>::new();
-    msg.push(CMD_RAW);
-    msg.extend_from_slice(&token);
-    let cmd_raw = AuthMgrMessage(msg);
-    assert_ok!(conn_raw.send(&cmd_raw));
-
-    // Execute phase 2 of the AuthMgr protocol
-    // Create DICE certificate and a DICE policy for the client
-    let leaf_cert_bytes = create_dice_leaf_cert(cdi_values, "keymint", 1);
-    let client_constraint_spec_km = get_constraint_spec_for_static_trusty_ta();
-    let leaf_cert =
-        assert_ok!(DiceChainEntry::from_slice(&leaf_cert_bytes), "Failed to decode leaf cert");
-    let client_policy = assert_ok!(
-        policy_for_dice_node(&leaf_cert, client_constraint_spec_km),
-        "Failed to create policy for leaf cert"
-    );
-    let result_client_authz = rpc_session.authorizeAndConnectClientToTrustedService(
-        &[],
-        HELLO_WORLD_TRUSTED_SERVICE_NAME,
-        &token,
-        &DiceLeafArtifacts {
-            diceLeaf: AidlDiceChainEntry { diceChainEntry: leaf_cert_bytes },
-            diceLeafPolicy: DicePolicy {
-                dicePolicy: assert_ok!(
-                    client_policy.to_vec(),
-                    "Failed to encode client dice policy."
-                ),
-            },
-        },
-    );
-    assert_ok!(result_client_authz);
-
-    // Simulate the client connecting to the IHelloWorld example trusted service over the raw
-    // connection authorized via AuthMgr protocol execution above
-    let cb_trusted_hal = || {
-        let fd = conn_raw.as_raw_fd();
-        Some(fd)
-    };
-
-    let trusted_service_rpc_session = RpcSession::new();
-    let trusted_service_rpc_session: Strong<dyn IHelloWorld> = assert_ok!(
-        trusted_service_rpc_session.setup_preconnected_client(cb_trusted_hal),
-        "Failed to setup pre-connected client for the trusted service."
-    );
-    let result = assert_ok!(trusted_service_rpc_session.sayHello("Test."));
-    assert_eq!("Hello Test.", result);
-}
-
 #[test]
 fn authmgr_full_protocol_happy_path_with_hwcrypto() {
     // Connect to the TA and send message indicating the intent to connect to the binder RPC service
@@ -1642,148 +1519,6 @@ fn authmgr_full_protocol_happy_path_with_hwcrypto() {
         "Failed to setup pre-connected client for the trusted service."
     );
     let _result = assert_ok!(trusted_service_rpc_session.getCurrentDicePolicy());
-}
-
-// TODO: b/428305572 - remove the HelloWorld service from VTS tests as it is not a vendor stable API
-#[test]
-fn authmgr_full_protocol_with_policy_matching() {
-    // This test executes the full authmgr protocol, and additionally, invokes the helloworld
-    // trusted service to exercise the policy matching interface of authmgr.
-
-    // Connect to the TA and send message indicating the intent to connect to the binder RPC service
-    let conn_rpc =
-        assert_ok!(Handle::connect(&get_authmgr_port_name()), "Failed to connect to AuthMgr BE.");
-    let cmd_rpc = AuthMgrMessage(vec![CMD_RPC]);
-    assert_ok!(conn_rpc.send(&cmd_rpc), "Failed to send the command requesting RPC service.");
-    let cb = || {
-        let fd = conn_rpc.as_raw_fd();
-        Some(fd)
-    };
-    let rpc_session = RpcSession::new();
-    let rpc_session: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
-        rpc_session.setup_preconnected_client(cb),
-        "Failed to setup pre-connected client for the authmgr rpc service."
-    );
-    // Create a test DICE chain (with CDI secrets for signing) with an instance hash in vm_entry
-    let (signing_key, cdi_values, cert_chain_bytes) =
-        create_dice_cert_chain_for_guest_os(Some(generate_random_instance_hash()), 1);
-    let result_init_auth = rpc_session.initAuthentication(
-        &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes.clone() },
-        None,
-    );
-    let challenge = assert_ok!(result_init_auth, "Failed to invoke initAuthentication.");
-
-    let cert_chain =
-        assert_ok!(CertChain::from_slice(&cert_chain_bytes), "Failed to decode the cert chain");
-    // Build the connection request to be signed
-    let conn_req = ConnectionRequest::new_for_ffa_transport(
-        challenge,
-        TEMP_AUTHMGR_FE_TRANSPORT_ID,
-        TEMP_AUTHMGR_BE_TRANSPORT_ID,
-    );
-    // Sign the connection request with the DICE CDI secrets
-    let ecdsa = BoringEcDsa;
-    let verify_key = assert_ok!(cert_chain.validate(&ecdsa), "Failed to validate the cert chain");
-    let signing_algorithm = verify_key.get_cose_sign_algorithm();
-    let signature = assert_ok!(
-        conn_req.sign(&signing_key, &ecdsa, signing_algorithm),
-        "Failed to sign connection request"
-    );
-    // Create a DICE policy
-    let constraint_spec = get_constraints_spec_for_trusty_vm(TEST_OS_COMPONENT_NAME);
-    let policy = assert_ok!(
-        dice_policy_builder::policy_for_dice_chain(&cert_chain_bytes, constraint_spec),
-        "Failed to building policy for pvm"
-    );
-
-    //  Invoke step 2 of phase 1 of the protocol
-    let result_complete_auth = rpc_session.completeAuthentication(
-        &SignedConnectionRequest { signedConnectionRequest: signature },
-        &DicePolicy {
-            dicePolicy: assert_ok!(policy.to_vec(), "Failed to encode DICE policy for pvm"),
-        },
-    );
-    assert_ok!(result_complete_auth);
-
-    // Connect to the TA and send a message indicating the intent establish a raw connection and
-    // send a token
-    let conn_raw =
-        assert_ok!(Handle::connect(&get_authmgr_port_name()), "Failed to setup a raw connection");
-    let mut token = [0u8; TOKEN_LENGTH];
-    let boring_rng = BoringRng;
-    boring_rng.fill_bytes(&mut token);
-    let mut msg = Vec::<u8>::new();
-    msg.push(CMD_RAW);
-    msg.extend_from_slice(&token);
-    let cmd_raw = AuthMgrMessage(msg);
-    assert_ok!(conn_raw.send(&cmd_raw));
-
-    // Execute phase 2 of the AuthMgr protocol
-    // Create DICE certificate and a DICE policy for the client
-    let leaf_cert_bytes = create_dice_leaf_cert(cdi_values, "keymint", 1);
-    let client_constraint_spec_km = get_constraint_spec_for_static_trusty_ta();
-    let leaf_cert =
-        assert_ok!(DiceChainEntry::from_slice(&leaf_cert_bytes), "Failed to decode leaf cert");
-    let client_policy = assert_ok!(
-        policy_for_dice_node(&leaf_cert, client_constraint_spec_km),
-        "Failed to create policy for leaf cert"
-    );
-    let result_client_authz = rpc_session.authorizeAndConnectClientToTrustedService(
-        &[],
-        HELLO_WORLD_TRUSTED_SERVICE_NAME,
-        &token,
-        &DiceLeafArtifacts {
-            diceLeaf: AidlDiceChainEntry { diceChainEntry: leaf_cert_bytes },
-            diceLeafPolicy: DicePolicy {
-                dicePolicy: assert_ok!(
-                    client_policy.to_vec(),
-                    "Failed to encode client dice policy."
-                ),
-            },
-        },
-    );
-    assert_ok!(result_client_authz);
-
-    // Simulate the client connecting to the IHelloWorld example trusted service over the raw
-    // connection authorized via AuthMgr protocol execution above
-    let cb_trusted_hal = || {
-        let fd = conn_raw.as_raw_fd();
-        Some(fd)
-    };
-
-    let trusted_service_rpc_session = RpcSession::new();
-    // As per `IHelloWorld.aidl`, when `sayHelloWithPolicy` is called without a dice policy input
-    // for the first time, the dice policy of the client is retrieved from the AuthMgr and stored
-    // in-memory.
-    let trusted_service_rpc_session: Strong<dyn IHelloWorld> = assert_ok!(
-        trusted_service_rpc_session.setup_preconnected_client(cb_trusted_hal),
-        "Failed to setup pre-connected client for the trusted service."
-    );
-    let result = assert_ok!(trusted_service_rpc_session.sayHelloWithPolicy(None));
-    assert_eq!(PolicyMatchingResult::SUCCESS, result);
-
-    // When `sayHelloWithPolicy` is called without a dice policy subsequently, the in-memory dice
-    // policy is used to invoke `matchPolicy` of AuthMgr policy matching service.
-    let result = assert_ok!(trusted_service_rpc_session.sayHelloWithPolicy(None));
-    assert_eq!(PolicyMatchingResult::SUCCESS, result);
-
-    // When `sayHelloWithPolicy` is called with a dice policy, it is used to invoke `matchPolicy` of
-    // AuthMgr policy matching service. We are sending an invalid dice policy and expect a failed
-    // matching result.
-    let (_, _, inv_cert_chain_bytes) =
-        create_dice_cert_chain_for_guest_os(Some(generate_random_instance_hash()), 1);
-    let constraint_spec = get_constraints_spec_for_trusty_vm(TEST_OS_COMPONENT_NAME);
-    let inv_policy = assert_ok!(
-        dice_policy_builder::policy_for_dice_chain(&inv_cert_chain_bytes, constraint_spec),
-        "Failed to building policy for pvm"
-    );
-    let result = assert_ok!(trusted_service_rpc_session.sayHelloWithPolicy(Some(&assert_ok!(
-        inv_policy.to_vec(),
-        "Failed to encode DICE policy for pvm"
-    ))));
-    assert_eq!(PolicyMatchingResult::FAILED, result);
-
-    // TODO: Test more policy matching cases
 }
 
 #[test]
@@ -1937,7 +1672,7 @@ fn test_authmgr_duplicate_auth_attempts_preserve_authenticated_connection() {
     );
     let result_client_authz = rpc_session.authorizeAndConnectClientToTrustedService(
         &[],
-        HELLO_WORLD_TRUSTED_SERVICE_NAME,
+        HWCRYPTO_TRUSTED_SERVICE_NAME,
         &token,
         &DiceLeafArtifacts {
             diceLeaf: AidlDiceChainEntry { diceChainEntry: leaf_cert_bytes },
@@ -2028,7 +1763,7 @@ fn test_authmgr_duplicated_auth_attempts_preserve_pending_authorization() {
     );
     let result_client_authz = rpc_session.authorizeAndConnectClientToTrustedService(
         &[],
-        HELLO_WORLD_TRUSTED_SERVICE_NAME,
+        HWCRYPTO_TRUSTED_SERVICE_NAME,
         &token,
         &DiceLeafArtifacts {
             diceLeaf: AidlDiceChainEntry { diceChainEntry: leaf_cert_bytes },
@@ -2095,7 +1830,7 @@ fn test_authmgr_duplicated_auth_attempts_preserve_authorized_client() {
     );
     let result_client_authz = rpc_session.authorizeAndConnectClientToTrustedService(
         &[],
-        HELLO_WORLD_TRUSTED_SERVICE_NAME,
+        HWCRYPTO_TRUSTED_SERVICE_NAME,
         &token,
         &DiceLeafArtifacts {
             diceLeaf: AidlDiceChainEntry { diceChainEntry: leaf_cert_bytes },
@@ -2104,7 +1839,7 @@ fn test_authmgr_duplicated_auth_attempts_preserve_authorized_client() {
     );
     assert_ok!(result_client_authz);
 
-    // Simulate the client connecting to the IHelloWorld example trusted service over the raw
+    // Simulate the client connecting to the IHwCryptoKey trusted service over the raw
     // connection authorized via AuthMgr protocol execution above
     let cb_trusted_hal = || {
         let fd = conn_raw.as_raw_fd();
@@ -2112,12 +1847,11 @@ fn test_authmgr_duplicated_auth_attempts_preserve_authorized_client() {
     };
 
     let trusted_service_rpc_session = RpcSession::new();
-    let trusted_service_rpc_session: Strong<dyn IHelloWorld> = assert_ok!(
+    let trusted_service_rpc_session: Strong<dyn IHwCryptoKey> = assert_ok!(
         trusted_service_rpc_session.setup_preconnected_client(cb_trusted_hal),
         "Failed to setup pre-connected client for the trusted service."
     );
-    let result = assert_ok!(trusted_service_rpc_session.sayHello("Test."));
-    assert_eq!("Hello Test.", result);
+    let _result = assert_ok!(trusted_service_rpc_session.getCurrentDicePolicy());
     {
         let conn_rpc_2 = assert_ok!(
             Handle::connect(&get_authmgr_port_name()),
@@ -2143,8 +1877,7 @@ fn test_authmgr_duplicated_auth_attempts_preserve_authorized_client() {
         );
         assert_eq!(result_init_auth_2.err(), Some(expected_err));
     }
-    let result = assert_ok!(trusted_service_rpc_session.sayHelloWithPolicy(None));
-    assert_eq!(PolicyMatchingResult::SUCCESS, result);
+    let _result = assert_ok!(trusted_service_rpc_session.getCurrentDicePolicy());
 }
 
 // A helper function to generate a random instance hash
