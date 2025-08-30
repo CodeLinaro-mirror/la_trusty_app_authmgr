@@ -45,7 +45,7 @@ const SECURE_STORAGE_SERVICE_NAME: &str =
 const SECURE_STORAGE_TARGET_PORT: &CStr = c"com.android.hardware.security.see.storage";
 const HWKEY_SERVICE_NAME: &str = "android.hardware.security.see.hwcrypto.IHwCryptoKey/default";
 const HWKEY_TARGET_PORT: &CStr = c"com.android.trusty.rust.hwcryptohal.V1";
-const HELLO_WORLD_SERVICE: &str = "android.hardware.security.IHelloWorld/default";
+const HELLO_WORLD_SERVICE: &str = "android.trusty.IHelloWorld/default";
 
 const HWBCC_PORT: &str = "com.android.trusty.hwbcc";
 
