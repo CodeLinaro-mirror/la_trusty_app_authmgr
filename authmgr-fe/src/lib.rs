@@ -197,21 +197,11 @@ mod tests {
 
     test::init!();
 
-    #[cfg(feature = "authmgrfe_mode_insecure")]
     #[test]
-    fn test_get_hwcrypto_binder_insecure_mode() {
+    fn test_get_hwcrypto_binder() {
         let hwcrypto: binder::Strong<dyn IHwCryptoKey> =
             assert_ok!(wait_for_interface(HWKEY_SERVICE_NAME));
 
         assert_ok!(hwcrypto.as_binder().ping_binder());
-    }
-
-    #[cfg(not(feature = "authmgrfe_mode_insecure"))]
-    #[test]
-    fn test_get_hello_world() {
-        let hello: binder::Strong<dyn IHelloWorld> =
-            assert_ok!(wait_for_interface(HELLO_WORLD_SERVICE));
-
-        assert_ok!(hello.as_binder().ping_binder());
     }
 }
