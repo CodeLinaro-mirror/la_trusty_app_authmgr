@@ -96,7 +96,7 @@ impl Drop for AuthMgrAuthorizationRPCService {
             .authmgr_core
             .clear_cache_upon_main_connection_close(&mut *connection_info)
             .map_err(|e| {
-                error!("Failed to clear cache: {:?}", e);
+                error!("Failed to clear cache: {e:?}");
                 errcode_to_binder_err(e.0)
             });
     }
@@ -114,7 +114,7 @@ impl IAuthMgrAuthorization for AuthMgrAuthorizationRPCService {
             .authmgr_core
             .init_authentication(&mut *connection_info, &dice_cert_chain.diceCertChain, instance_id)
             .map_err(|e| {
-                error!("Failed step 1 of phase 1: {:?}", e);
+                error!("Failed step 1 of phase 1: {e:?}");
                 errcode_to_binder_err(e.0)
             })
     }
@@ -134,7 +134,7 @@ impl IAuthMgrAuthorization for AuthMgrAuthorizationRPCService {
                 &dice_policy.dicePolicy,
             )
             .map_err(|e| {
-                error!("Failed step 2 of phase 1: {:?}", e);
+                error!("Failed step 2 of phase 1: {e:?}");
                 errcode_to_binder_err(e.0)
             })
     }
@@ -165,7 +165,7 @@ impl IAuthMgrAuthorization for AuthMgrAuthorizationRPCService {
                 );
             })
             .map_err(|e| {
-                error!("Failed step 2 of phase 1: {:?}", e);
+                error!("Failed step 2 of phase 1: {e:?}");
                 errcode_to_binder_err(e.0)
             })
     }

@@ -55,7 +55,7 @@ impl IAuthMgrDICEPolicyMatching for DICEPolicyMatchingService {
     fn getPolicy(&self, client_seq_num: i64) -> binder::Result<Vec<u8>> {
         let global_state = self.global_state.lock().unwrap();
         let policy = global_state.authmgr_core.get_policy(client_seq_num).map_err(|e| {
-            error!("Failed to get policy for client seq num: {}, due to: {:?}", client_seq_num, e);
+            error!("Failed to get policy for client seq num: {client_seq_num}, due to: {e:?}");
             errcode_to_binder_err(e)
         })?;
         Ok(policy.0)
@@ -69,10 +69,7 @@ impl IAuthMgrDICEPolicyMatching for DICEPolicyMatchingService {
         let global_state = self.global_state.lock().unwrap();
         let result =
             global_state.authmgr_core.match_policy(client_seq_num, dice_policy).map_err(|e| {
-                error!(
-                    "Failed to get policy for client seq num: {}, due to: {:?}",
-                    client_seq_num, e
-                );
+                error!("Failed to get policy for client seq num: {client_seq_num}, due to: {e:?}");
                 errcode_to_binder_err(e)
             })?;
         let aidl_result = match result {
