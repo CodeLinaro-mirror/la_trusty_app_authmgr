@@ -136,13 +136,13 @@ pub fn init_and_start_loop() -> Result<(), AuthMgrFeTrustyError> {
         let _ = add_accessor_to_authmgr_dispatcher(
             &mut dispatcher,
             SECURE_STORAGE_SERVICE_NAME,
-            SecurityConfig::Insecure { target_port: SECURE_STORAGE_TARGET_PORT },
+            SecurityConfig::Insecure { target_port: SECURE_STORAGE_TARGET_PORT.to_owned() },
         )?;
 
         let _ = add_accessor_to_authmgr_dispatcher(
             &mut dispatcher,
             HWKEY_SERVICE_NAME,
-            SecurityConfig::Insecure { target_port: HWKEY_TARGET_PORT },
+            SecurityConfig::Insecure { target_port: HWKEY_TARGET_PORT.to_owned() },
         )?;
     } else {
         let authmgr = Arc::new(Mutex::new(get_authmgr_fe()?));
