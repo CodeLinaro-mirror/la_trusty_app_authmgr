@@ -39,6 +39,7 @@ MODULE_LIBRARY_DEPS += \
 	trusty/user/base/lib/authmgr-be-impl-rust \
 	trusty/user/base/lib/authmgr-common-rust \
 	trusty/user/base/lib/authmgr-common-util-rust \
+	trusty/user/base/lib/storage/rust \
 	trusty/user/base/lib/secretkeeper/dice_policy \
 	trusty/user/base/lib/secretkeeper/dice-policy-builder \
 	trusty/user/base/lib/service_manager/client \
