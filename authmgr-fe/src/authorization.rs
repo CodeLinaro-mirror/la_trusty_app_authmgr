@@ -36,6 +36,7 @@ use dice_policy_builder::policy_for_dice_chain;
 use diced_open_dice::DiceArtifacts;
 use coset::CborSerializable;
 use crate::error::AuthMgrFeTrustyError;
+use crate::sys::{TRUSTY_AT_INSTANCE_ID_PTR, TRUSTY_AT_INSTANCE_ID_SIZE};
 
 pub const AUTHMGR_BE_SERVICE_NAME: &str =
     "android.hardware.security.see.authmgr.IAuthMgrAuthorization/default";
@@ -49,6 +50,33 @@ impl Device for AuthMgrFeDevice {
             fe_id: TEMP_AUTHMGR_FE_TRANSPORT_ID,
             be_id: TEMP_AUTHMGR_BE_TRANSPORT_ID,
         })
+    }
+
+    fn get_out_of_band_identifier(&self) -> Option<[u8; 64]> {
+        // SAFETY: This is a pure libc call that takes and returns an integer
+        let sz = unsafe { libc::getauxval(TRUSTY_AT_INSTANCE_ID_SIZE.into()) };
+        log::info!("authmgr instance ID size {sz}");
+        // We could also check errno here, but there is
+        // only one error code returned here (ENOENT) per
+        // the man page, and the function always returns
+        // 0 in that case so the check would be redundant.
+        if sz == 0 {
+            // The kernel did not provide us an instance ID
+            return None;
+        } else if sz != 64 {
+            panic!("unexpected instance ID size {sz}");
+        }
+
+        // SAFETY: This is a pure libc call that takes and returns an integer
+        let ptr = unsafe { libc::getauxval(TRUSTY_AT_INSTANCE_ID_PTR.into()) };
+        assert_ne!(ptr, 0);
+
+        let ptr = ptr as usize as *const [u8; 64];
+        // SAFETY: If we got a non-zero size from the first call,
+        // the kernel should also return a valid non-NULL pointer
+        // (which we also assert on). The data is an array of bytes,
+        // so there are no alignment requirements.
+        unsafe { Some(*ptr) }
     }
 }
 

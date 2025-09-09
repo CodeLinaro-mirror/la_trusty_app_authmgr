@@ -26,6 +26,7 @@ MODULE_CRATE_NAME := authmgr_fe
 MODULE_LIBRARY_DEPS += \
 	$(call FIND_CRATE,ciborium) \
 	$(call FIND_CRATE,coset) \
+	$(call FIND_CRATE,libc) \
 	$(call FIND_CRATE,log) \
 	frameworks/native/libs/binder/trusty/rust \
 	frameworks/native/libs/binder/trusty/rust/rpcbinder \
@@ -46,6 +47,11 @@ MODULE_LIBRARY_DEPS += \
 	trusty/user/base/lib/trusty-std \
 	trusty/user/base/lib/vmm_obj/rust \
 
+MODULE_BINDGEN_ALLOW_VARS := \
+	TRUSTY_AT_INSTANCE_ID_PTR \
+	TRUSTY_AT_INSTANCE_ID_SIZE \
+
+MODULE_BINDGEN_SRC_HEADER := $(LOCAL_DIR)/bindings.h
 
 ifeq (true,$(call TOBOOL,$(AUTHMGRFE_ACCESSOR_STORAGE)))
 
