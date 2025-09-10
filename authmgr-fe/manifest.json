@@ -5,5 +5,9 @@
     "min_stack": 16384,
     "mgmt_flags": {
         "non_critical_app": true
-    }
+    },
+    "auxvals": [
+        "instance_id",
+        "self_peer_ids"
+    ]
 }

@@ -26,7 +26,7 @@ use android_hardware_security_see_authmgr::aidl::android::hardware::security::se
 use service_manager::{wait_for_interface, service_name_to_trusty_c_port};
 use alloc::boxed::Box;
 use authmgr_common::signed_connection_request::TransportIdInfo;
-use authmgr_common::signed_connection_request::{TEMP_AUTHMGR_FE_TRANSPORT_ID, TEMP_AUTHMGR_BE_TRANSPORT_ID};
+use authmgr_common::signed_connection_request::AUTHMGR_BE_TRANSPORT_ID;
 use authmgr_common::CryptoTraitImpl;
 use authmgr_common_util::get_constraints_spec_for_trusty_vm;
 use tipc::Handle;
@@ -48,14 +48,10 @@ impl Device for AuthMgrFeDevice {
     type Connection = TrustyConnectionToAuthorize;
     fn get_transport_id_info(&self) -> Result<TransportIdInfo, authmgr_fe_core::error::Error> {
         let mut iter = PeerIdIterator::ffa_vmids();
-        let _fe_id = iter.next().expect("kernel did not provide an FF-A ID");
+        let fe_id = iter.next().expect("kernel did not provide an FF-A ID");
         assert!(iter.next().is_none(), "kernel provided multiple FF-A IDs");
 
-        // TODO: b/392905377 - Retrieve real backend transport ids
-        Ok(TransportIdInfo::FFATransportId {
-            fe_id: TEMP_AUTHMGR_FE_TRANSPORT_ID,
-            be_id: TEMP_AUTHMGR_BE_TRANSPORT_ID,
-        })
+        Ok(TransportIdInfo::FFATransportId { fe_id, be_id: AUTHMGR_BE_TRANSPORT_ID })
     }
 
     fn get_out_of_band_identifier(&self) -> Option<[u8; 64]> {
