@@ -45,15 +45,9 @@ const SECURE_STORAGE_SERVICE_NAME: &str =
 const SECURE_STORAGE_TARGET_PORT: &CStr = c"com.android.hardware.security.see.storage";
 const HWKEY_SERVICE_NAME: &str = "android.hardware.security.see.hwcrypto.IHwCryptoKey/default";
 const HWKEY_TARGET_PORT: &CStr = c"com.android.trusty.rust.hwcryptohal.V1";
-const HELLO_WORLD_SERVICE: &str = "android.trusty.IHelloWorld/default";
 
 const HWBCC_PORT: &str = "com.android.trusty.hwbcc";
 
-// The IHelloWorld service only exists in secure mode as its purpose is to test
-// the e2e AuthMgr protocol.
-#[cfg(not(feature = "authmgrfe_mode_insecure"))]
-const PORT_COUNT: usize = 4;
-#[cfg(feature = "authmgrfe_mode_insecure")]
 const PORT_COUNT: usize = 3;
 
 const CONNECTION_COUNT: usize = 6;
@@ -166,12 +160,6 @@ pub fn init_and_start_loop() -> Result<(), AuthMgrFeTrustyError> {
             HWKEY_SERVICE_NAME,
             SecurityConfig::Secure { authmgr: Arc::clone(&authmgr), pvmdice: Arc::clone(&pvmdice) },
         )?;
-
-        let _ = add_accessor_to_authmgr_dispatcher(
-            &mut dispatcher,
-            HELLO_WORLD_SERVICE,
-            SecurityConfig::Secure { authmgr: Arc::clone(&authmgr), pvmdice: Arc::clone(&pvmdice) },
-        )?;
     }
 
     log::info!("Starting authmgr-fe event loop");
@@ -193,7 +181,6 @@ mod tests {
     use service_manager::*;
     use test::*;
     use android_hardware_security_see_hwcrypto::aidl::android::hardware::security::see::hwcrypto::IHwCryptoKey::IHwCryptoKey;
-    use hello_world_trusted_aidl::aidl::android::trusty::trustedhal::IHelloWorld::IHelloWorld;
 
     test::init!();
 
