@@ -24,7 +24,7 @@ use authmgr_fe_core::error::Error as AuthMgrFeCoreError;
 use binder::{BinderFeatures, Interface, ParcelFileDescriptor, Status, StatusCode};
 use coset::CborSerializable;
 use pvmdice::PvmDice;
-use std::ffi::CStr;
+use std::ffi::{CStr, CString};
 use std::os::fd::IntoRawFd;
 use std::os::fd::{FromRawFd, OwnedFd};
 use std::sync::Mutex;
@@ -59,7 +59,7 @@ pub enum SecurityConfig {
     Secure { authmgr: Arc<Mutex<AuthMgrFe>>, pvmdice: Arc<Mutex<PvmDice>> },
     // The accessor will not perform any authentication or authorization,
     // but simply establish a connection to the target port.
-    Insecure { target_port: &'static CStr },
+    Insecure { target_port: CString },
 }
 
 pub struct AuthMgrAccessor {
@@ -176,7 +176,7 @@ impl ITrustyAccessor for AuthMgrAccessor {
                     self.service_name,
                     &self.uuid
                 );
-                add_insecure_connection(target_port)
+                add_insecure_connection(&target_port)
             }
         }
     }

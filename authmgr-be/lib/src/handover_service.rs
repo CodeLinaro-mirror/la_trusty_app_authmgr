@@ -64,21 +64,21 @@ impl ITrustedServicesHandover for HandoverService {
     ) -> binder::Result<()> {
         let raw_fd = fd.as_raw_fd();
         let handle = Handle::from_raw(raw_fd).map_err(|e| {
-            error!("Failed to create the handle from the raw fd: {:?}.", e);
+            error!("Failed to create the handle from the raw fd: {e:?}.");
             binder::Status::new_exception_str(
                 binder::ExceptionCode::ILLEGAL_ARGUMENT,
                 Some("Could not create the handle from the raw fd."),
             )
         })?;
         let dup_handle = handle.try_clone().map_err(|e| {
-            error!("Failed to clone the handle: {:?}", e);
+            error!("Failed to clone the handle: {e:?}");
             binder::Status::new_service_specific_error(
                 ErrorCode::InternalError as i32,
                 Some(c"Failed to clone the handle."),
             )
         })?;
         let port_config = self.service_port_config.try_clone().map_err(|e| {
-            error!("Failed to clone the port config: {:?}", e);
+            error!("Failed to clone the port config: {e:?}");
             binder::Status::new_service_specific_error(
                 ErrorCode::MemoryAllocationFailed as i32,
                 Some(c"Failed to clone the port config."),

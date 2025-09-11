@@ -136,13 +136,13 @@ pub fn init_and_start_loop() -> Result<(), AuthMgrFeTrustyError> {
         let _ = add_accessor_to_authmgr_dispatcher(
             &mut dispatcher,
             SECURE_STORAGE_SERVICE_NAME,
-            SecurityConfig::Insecure { target_port: SECURE_STORAGE_TARGET_PORT },
+            SecurityConfig::Insecure { target_port: SECURE_STORAGE_TARGET_PORT.to_owned() },
         )?;
 
         let _ = add_accessor_to_authmgr_dispatcher(
             &mut dispatcher,
             HWKEY_SERVICE_NAME,
-            SecurityConfig::Insecure { target_port: HWKEY_TARGET_PORT },
+            SecurityConfig::Insecure { target_port: HWKEY_TARGET_PORT.to_owned() },
         )?;
     } else {
         let authmgr = Arc::new(Mutex::new(get_authmgr_fe()?));
@@ -197,21 +197,11 @@ mod tests {
 
     test::init!();
 
-    #[cfg(feature = "authmgrfe_mode_insecure")]
     #[test]
-    fn test_get_hwcrypto_binder_insecure_mode() {
+    fn test_get_hwcrypto_binder() {
         let hwcrypto: binder::Strong<dyn IHwCryptoKey> =
             assert_ok!(wait_for_interface(HWKEY_SERVICE_NAME));
 
         assert_ok!(hwcrypto.as_binder().ping_binder());
-    }
-
-    #[cfg(not(feature = "authmgrfe_mode_insecure"))]
-    #[test]
-    fn test_get_hello_world() {
-        let hello: binder::Strong<dyn IHelloWorld> =
-            assert_ok!(wait_for_interface(HELLO_WORLD_SERVICE));
-
-        assert_ok!(hello.as_binder().ping_binder());
     }
 }
