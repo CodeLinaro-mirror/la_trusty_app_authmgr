@@ -31,6 +31,7 @@ use authmgr_common::CryptoTraitImpl;
 use authmgr_common_util::get_constraints_spec_for_trusty_vm;
 use tipc::Handle;
 use std::os::fd::{FromRawFd, OwnedFd, IntoRawFd};
+use peer_id::PeerIdIterator;
 use pvmdice::PvmDice;
 use dice_policy_builder::policy_for_dice_chain;
 use diced_open_dice::DiceArtifacts;
@@ -45,7 +46,11 @@ pub struct AuthMgrFeDevice;
 
 impl Device for AuthMgrFeDevice {
     fn get_transport_id_info(&self) -> Result<TransportIdInfo, authmgr_fe_core::error::Error> {
-        // TODO: b/392905377 - Retrieve real frontend and backend transport ids
+        let mut iter = PeerIdIterator::ffa_vmids();
+        let _fe_id = iter.next().expect("kernel did not provide an FF-A ID");
+        assert!(iter.next().is_none(), "kernel provided multiple FF-A IDs");
+
+        // TODO: b/392905377 - Retrieve real backend transport ids
         Ok(TransportIdInfo::FFATransportId {
             fe_id: TEMP_AUTHMGR_FE_TRANSPORT_ID,
             be_id: TEMP_AUTHMGR_BE_TRANSPORT_ID,
