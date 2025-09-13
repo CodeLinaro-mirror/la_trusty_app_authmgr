@@ -14,6 +14,10 @@
  * limitations under the License.
  */
 
+mod sys {
+    include!(env!("BINDGEN_INC_FILE"));
+}
+
 mod accessor;
 mod authorization;
 mod error;

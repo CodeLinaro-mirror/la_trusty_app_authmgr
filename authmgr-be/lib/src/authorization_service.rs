@@ -15,8 +15,6 @@
  */
 
 //! The implementation of the `IAuthMgrAuthorization` AIDL interface.
-// TODO b/404865387: Remove this once `TrustyPersistentStorage` is used.
-#![allow(dead_code)]
 use android_hardware_security_see_authmgr::aidl::android::hardware::security::see::authmgr::{
     DiceLeafArtifacts::DiceLeafArtifacts,
     DicePolicy::DicePolicy,
@@ -33,7 +31,6 @@ use authmgr_be::{
     error::{Error, ErrorCode},
     traits::{Device, PersistentStorage, RawConnection, RpcConnection, Storage, WriteMode},
 };
-use authmgr_be_impl::mock_storage::MockPersistentStorage;
 use authmgr_common::{
     signed_connection_request::{
         Challenge, TransportID, TEMP_AUTHMGR_BE_TRANSPORT_ID, TEMP_AUTHMGR_FE_TRANSPORT_ID,
@@ -203,9 +200,8 @@ impl AuthMgrGlobalState {
         let authmgr_core = AuthMgrBE::new(
             authmgr_be_impl::crypto_trait_impls(),
             Box::new(DeviceInformation::new()?),
-            // TODO b/404865387: Integrate `TrustyPersistentStorage` once the deletion of test vms
-            // is implemented.
-            Box::new(MockPersistentStorage::new()),
+            // TODO b/404865387: Deletion of the test vms is yet to be implemented.
+            Box::new(TrustyPersistentStorage::new()?),
             memory_limits,
         )?;
 
