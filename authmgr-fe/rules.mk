@@ -47,10 +47,17 @@ MODULE_LIBRARY_DEPS += \
 	trusty/user/base/lib/vmm_obj/rust \
 
 
-ifeq (true,$(call TOBOOL,$(AUTHMGRFE_MODE_INSECURE)))
+ifeq (true,$(call TOBOOL,$(AUTHMGRFE_ACCESSOR_STORAGE)))
 
 MODULE_RUSTFLAGS += \
-	--cfg 'feature="authmgrfe_mode_insecure"' \
+	--cfg 'feature="authmgrfe_accessor_storage"' \
+
+endif
+
+ifeq (true,$(call TOBOOL,$(AUTHMGRFE_ACCESSOR_HWCRYPTO)))
+
+MODULE_RUSTFLAGS += \
+	--cfg 'feature="authmgrfe_accessor_hwcrypto"' \
 
 endif
 

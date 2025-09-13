@@ -33,7 +33,6 @@ use dice_handover::get_dice_handover;
 use hwbcc::srv::HwBccService;
 use pvmdice::{PvmDice, PvmDiceThreadSafe};
 use rpcbinder::RpcServer;
-use service_manager::service_name_to_trusty_c_port;
 use std::sync::{Arc, Mutex};
 use tipc::{service_dispatcher, Manager, PortCfg};
 use tipc::{ClientIdentifier, Uuid};
@@ -46,7 +45,19 @@ const HWCRYPTO_SERVICE_NAME: &str = "android.hardware.security.see.hwcrypto.IHwC
 
 const HWBCC_PORT: &str = "com.android.trusty.hwbcc";
 
-const PORT_COUNT: usize = 3;
+const PORT_COUNT: usize =
+    if cfg!(all(feature = "authmgrfe_accessor_storage", feature = "authmgrfe_accessor_hwcrypto")) {
+        // This branch is compiled if the `big-mode` feature is enabled.
+        3
+    } else if cfg!(any(
+        feature = "authmgrfe_accessor_storage",
+        feature = "authmgrfe_accessor_hwcrypto"
+    )) {
+        // This branch is compiled if the `big-mode` feature is not enabled.
+        2
+    } else {
+        1
+    };
 
 const CONNECTION_COUNT: usize = 6;
 
@@ -124,25 +135,7 @@ pub fn init_and_start_loop() -> Result<(), AuthMgrFeTrustyError> {
 
     dispatcher.add_service(Rc::new(pvmdice_service), pvmdice_port_cfg)?;
 
-    if cfg!(feature = "authmgrfe_mode_insecure") {
-        // in insecure mode, directly connect without authentication, to the port from the local service
-        let storage_local_service_port = service_name_to_trusty_c_port(
-            &SECURE_STORAGE_SERVICE_NAME.replace("default", "local"),
-        )?;
-        let _ = add_accessor_to_authmgr_dispatcher(
-            &mut dispatcher,
-            SECURE_STORAGE_SERVICE_NAME,
-            SecurityConfig::Insecure { target_port: storage_local_service_port },
-        )?;
-
-        let hwcrypto_local_service_port =
-            service_name_to_trusty_c_port(&HWCRYPTO_SERVICE_NAME.replace("default", "local"))?;
-        let _ = add_accessor_to_authmgr_dispatcher(
-            &mut dispatcher,
-            HWCRYPTO_SERVICE_NAME,
-            SecurityConfig::Insecure { target_port: hwcrypto_local_service_port },
-        )?;
-    } else {
+    if cfg!(any(feature = "authmgrfe_accessor_storage", feature = "authmgrfe_accessor_hwcrypto")) {
         let authmgr = Arc::new(Mutex::new(get_authmgr_fe()?));
 
         if cfg!(feature = "authmgrfe_lazy_phase_1") {
@@ -152,13 +145,19 @@ pub fn init_and_start_loop() -> Result<(), AuthMgrFeTrustyError> {
         } else {
             authenticate_pvm(&mut authmgr.lock().unwrap(), &pvmdice.lock().unwrap())?;
         }
+    }
 
+    if cfg!(feature = "authmgrfe_accessor_storage") {
+        let authmgr = Arc::new(Mutex::new(get_authmgr_fe()?));
         let _ = add_accessor_to_authmgr_dispatcher(
             &mut dispatcher,
             SECURE_STORAGE_SERVICE_NAME,
             SecurityConfig::Secure { authmgr: Arc::clone(&authmgr), pvmdice: Arc::clone(&pvmdice) },
         )?;
+    }
 
+    if cfg!(feature = "authmgrfe_accessor_hwcrypto") {
+        let authmgr = Arc::new(Mutex::new(get_authmgr_fe()?));
         let _ = add_accessor_to_authmgr_dispatcher(
             &mut dispatcher,
             HWCRYPTO_SERVICE_NAME,
