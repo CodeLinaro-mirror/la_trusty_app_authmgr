@@ -31,7 +31,6 @@ MODULE_LIBRARY_DEPS += \
 	frameworks/native/libs/binder/trusty/rust/rpcbinder \
 	packages/modules/Virtualization/libs/dice/open_dice \
 	trusty/user/app/sample/hwcryptohal/aidl/rust  \
-	trusty/user/app/sample/rust-hello-world-trusted-hal/aidl \
 	trusty/user/base/interface/authmgr/rust \
 	trusty/user/base/interface/binder_accessor \
 	trusty/user/base/lib/authgraph-rust/boringssl \

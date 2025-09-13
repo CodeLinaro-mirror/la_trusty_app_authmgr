@@ -33,7 +33,7 @@ use dice_handover::get_dice_handover;
 use hwbcc::srv::HwBccService;
 use pvmdice::{PvmDice, PvmDiceThreadSafe};
 use rpcbinder::RpcServer;
-use std::ffi::CStr;
+use service_manager::service_name_to_trusty_c_port;
 use std::sync::{Arc, Mutex};
 use tipc::{service_dispatcher, Manager, PortCfg};
 use tipc::{ClientIdentifier, Uuid};
@@ -42,18 +42,10 @@ pub use accessor::{AuthMgrAccessor, SecurityConfig};
 
 const SECURE_STORAGE_SERVICE_NAME: &str =
     "android.hardware.security.see.storage.ISecureStorage/default";
-const SECURE_STORAGE_TARGET_PORT: &CStr = c"com.android.hardware.security.see.storage";
-const HWKEY_SERVICE_NAME: &str = "android.hardware.security.see.hwcrypto.IHwCryptoKey/default";
-const HWKEY_TARGET_PORT: &CStr = c"com.android.trusty.rust.hwcryptohal.V1";
-const HELLO_WORLD_SERVICE: &str = "android.trusty.IHelloWorld/default";
+const HWCRYPTO_SERVICE_NAME: &str = "android.hardware.security.see.hwcrypto.IHwCryptoKey/default";
 
 const HWBCC_PORT: &str = "com.android.trusty.hwbcc";
 
-// The IHelloWorld service only exists in secure mode as its purpose is to test
-// the e2e AuthMgr protocol.
-#[cfg(not(feature = "authmgrfe_mode_insecure"))]
-const PORT_COUNT: usize = 4;
-#[cfg(feature = "authmgrfe_mode_insecure")]
 const PORT_COUNT: usize = 3;
 
 const CONNECTION_COUNT: usize = 6;
@@ -133,16 +125,22 @@ pub fn init_and_start_loop() -> Result<(), AuthMgrFeTrustyError> {
     dispatcher.add_service(Rc::new(pvmdice_service), pvmdice_port_cfg)?;
 
     if cfg!(feature = "authmgrfe_mode_insecure") {
+        // in insecure mode, directly connect without authentication, to the port from the local service
+        let storage_local_service_port = service_name_to_trusty_c_port(
+            &SECURE_STORAGE_SERVICE_NAME.replace("default", "local"),
+        )?;
         let _ = add_accessor_to_authmgr_dispatcher(
             &mut dispatcher,
             SECURE_STORAGE_SERVICE_NAME,
-            SecurityConfig::Insecure { target_port: SECURE_STORAGE_TARGET_PORT.to_owned() },
+            SecurityConfig::Insecure { target_port: storage_local_service_port },
         )?;
 
+        let hwcrypto_local_service_port =
+            service_name_to_trusty_c_port(&HWCRYPTO_SERVICE_NAME.replace("default", "local"))?;
         let _ = add_accessor_to_authmgr_dispatcher(
             &mut dispatcher,
-            HWKEY_SERVICE_NAME,
-            SecurityConfig::Insecure { target_port: HWKEY_TARGET_PORT.to_owned() },
+            HWCRYPTO_SERVICE_NAME,
+            SecurityConfig::Insecure { target_port: hwcrypto_local_service_port },
         )?;
     } else {
         let authmgr = Arc::new(Mutex::new(get_authmgr_fe()?));
@@ -163,13 +161,7 @@ pub fn init_and_start_loop() -> Result<(), AuthMgrFeTrustyError> {
 
         let _ = add_accessor_to_authmgr_dispatcher(
             &mut dispatcher,
-            HWKEY_SERVICE_NAME,
-            SecurityConfig::Secure { authmgr: Arc::clone(&authmgr), pvmdice: Arc::clone(&pvmdice) },
-        )?;
-
-        let _ = add_accessor_to_authmgr_dispatcher(
-            &mut dispatcher,
-            HELLO_WORLD_SERVICE,
+            HWCRYPTO_SERVICE_NAME,
             SecurityConfig::Secure { authmgr: Arc::clone(&authmgr), pvmdice: Arc::clone(&pvmdice) },
         )?;
     }
@@ -193,14 +185,13 @@ mod tests {
     use service_manager::*;
     use test::*;
     use android_hardware_security_see_hwcrypto::aidl::android::hardware::security::see::hwcrypto::IHwCryptoKey::IHwCryptoKey;
-    use hello_world_trusted_aidl::aidl::android::trusty::trustedhal::IHelloWorld::IHelloWorld;
 
     test::init!();
 
     #[test]
     fn test_get_hwcrypto_binder() {
         let hwcrypto: binder::Strong<dyn IHwCryptoKey> =
-            assert_ok!(wait_for_interface(HWKEY_SERVICE_NAME));
+            assert_ok!(wait_for_interface(HWCRYPTO_SERVICE_NAME));
 
         assert_ok!(hwcrypto.as_binder().ping_binder());
     }
