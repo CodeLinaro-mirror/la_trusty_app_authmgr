@@ -4,6 +4,7 @@
     "min_heap": 32768,
     "min_stack": 32768,
     "auxvals": [
-        "instance_id"
+        "instance_id",
+        "self_peer_ids"
     ]
 }
