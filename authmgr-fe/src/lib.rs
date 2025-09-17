@@ -138,10 +138,8 @@ pub fn init_and_start_loop() -> Result<(), AuthMgrFeTrustyError> {
         PortCfg::new(HWBCC_PORT)?.allow_ta_connect().allowed_uuids(get_pvmdice_allowed_uuids());
 
     dispatcher.add_service(Rc::new(pvmdice_service), pvmdice_port_cfg)?;
-
+    let authmgr = Arc::new(Mutex::new(get_authmgr_fe()?));
     if cfg!(any(feature = "authmgrfe_accessor_storage", feature = "authmgrfe_accessor_hwcrypto")) {
-        let authmgr = Arc::new(Mutex::new(get_authmgr_fe()?));
-
         if cfg!(feature = "authmgrfe_lazy_phase_1") {
             log::info!(
                 "authmgr protocol phase 1 deferred because lazy pVM authentication was configured."
@@ -152,7 +150,6 @@ pub fn init_and_start_loop() -> Result<(), AuthMgrFeTrustyError> {
     }
 
     if cfg!(feature = "authmgrfe_accessor_storage") {
-        let authmgr = Arc::new(Mutex::new(get_authmgr_fe()?));
         let _ = add_accessor_to_authmgr_dispatcher(
             &mut dispatcher,
             SECURE_STORAGE_SERVICE_NAME,
@@ -161,7 +158,6 @@ pub fn init_and_start_loop() -> Result<(), AuthMgrFeTrustyError> {
     }
 
     if cfg!(feature = "authmgrfe_accessor_hwcrypto") {
-        let authmgr = Arc::new(Mutex::new(get_authmgr_fe()?));
         let _ = add_accessor_to_authmgr_dispatcher(
             &mut dispatcher,
             HWCRYPTO_SERVICE_NAME,
