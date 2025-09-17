@@ -177,6 +177,33 @@ fn test_authmgr_init_auth_no_instance_id() {
 }
 
 #[test]
+fn test_authmgr_init_auth_external_instance_id() {
+    // Test the IAuthMgrAuthorization AIDL interface - initAuthentication with instance id supplied
+    // in the external parameter. Expect initAuthentication to succeed.
+    // Connect and send message indicating the intent to connect to the RPC service
+    let conn_rpc =
+        assert_ok!(Handle::connect(&get_authmgr_port_name()), "Failed to connect to AuthMgr BE.");
+    let cmd_rpc = AuthMgrMessage(vec![CMD_RPC]);
+    assert_ok!(conn_rpc.send(&cmd_rpc), "Failed to send the command requesting RPC service.");
+    let cb = || {
+        let fd = conn_rpc.as_raw_fd();
+        Some(fd)
+    };
+    let rpc_session = RpcSession::new();
+    let rpc_session: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
+        rpc_session.setup_preconnected_client(cb),
+        "Failed to setup pre-connected client for the authmgr rpc service."
+    );
+    // Create a test DICE chain (with CDI secrets for signing) without instance hash
+    let (_signing_key, _cdi_values, cert_chain) = create_dice_cert_chain_for_guest_os(None, 1);
+    let result_init_auth = rpc_session.initAuthentication(
+        &ExplicitKeyDiceCertChain { diceCertChain: cert_chain },
+        Some(&generate_random_instance_hash()),
+    );
+    assert_ok!(result_init_auth);
+}
+
+#[test]
 fn test_authmgr_duplicate_init_auth_with_same_vm_id() {
     // Test the IAuthMgrAuthorization AIDL interface - with two calls to initAuthentication, from
     // the same transport id (i.e. VM-ID), expect error.
