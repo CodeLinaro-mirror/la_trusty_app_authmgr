@@ -1080,10 +1080,8 @@ fn authmgr_complete_auth_with_invalid_dice_policy() {
         &SignedConnectionRequest { signedConnectionRequest: signature },
         &DicePolicy { dicePolicy: Vec::new() },
     );
-    // TODO: b/406264572 expect INVALID_DICE_POLICY error code after refactoring authmgr-common
-    // code to use DicePolicy struct from the dice_policy library
     let expected_err =
-        binder::Status::new_service_specific_error(Error::DICE_POLICY_MATCHING_FAILED.0, None);
+        binder::Status::new_service_specific_error(Error::INVALID_DICE_POLICY.0, None);
     assert_eq!(result_complete_auth.err(), Some(expected_err));
 }
 
