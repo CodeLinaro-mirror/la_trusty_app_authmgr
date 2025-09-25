@@ -41,7 +41,7 @@ use authmgr_handover_aidl::aidl::android::trusty::handover::ITrustedServicesHand
 use binder::ParcelFileDescriptor;
 use binder::SpIBinder;
 use binder::Strong;
-use log::{error, info};
+use log::{error, info, warn};
 use rpcbinder::{FileDescriptorTransportMode, RpcSession};
 use service_manager::{service_name_to_trusty_c_port, HANDOVER_SERVICE_PREFIX};
 use std::os::fd::FromRawFd;
@@ -353,8 +353,41 @@ fn open_existing_file(
         |e| {
             if let storage::Error::Code(trusty_sys::Error::NotFound) = e {
                 Ok(None)
+            } else if let storage::Error::Code(trusty_sys::Error::ChannelClosed) = e {
+                // TODO: This is a temporary fix, until storage client is fixed. This is added only
+                // to the open_existing_file path because that is the first call path to storage.
+                warn!("Storage returned ChannelClosed. Re-establishing the session.");
+                let new_session =
+                    Session::new(Port::TamperDetectEarlyAccess, true).map_err(|e| {
+                        am_err!(
+                            InternalError,
+                            "error in re-creating a secure storage session: {:?}",
+                            e
+                        )
+                    })?;
+                *session = new_session;
+                session.open_file(file_path, open_mode).map_or_else(
+                    |e| {
+                        if let storage::Error::Code(trusty_sys::Error::NotFound) = e {
+                            Ok(None)
+                        } else {
+                            Err(am_err!(
+                                InternalError,
+                                "error in opening the file: {:?}, due to: {:?}",
+                                file_path,
+                                e
+                            ))
+                        }
+                    },
+                    |file| Ok(Some(file)),
+                )
             } else {
-                Err(am_err!(InternalError, "error in opening the file: {:?}", e))
+                Err(am_err!(
+                    InternalError,
+                    "error in opening the file: {:?}, due to: {:?}",
+                    file_path,
+                    e
+                ))
             }
         },
         |file| Ok(Some(file)),
@@ -374,9 +407,8 @@ fn open_new_file(session: &mut Session, file_path: &str) -> Result<SecureFile, E
 impl Storage for TrustyPersistentStorage {
     fn read(&self, file_path: &str) -> Result<Option<Vec<u8>>, Error> {
         let mut session = self.session.lock().unwrap();
-        open_existing_file(&mut session, file_path, OpenMode::Open)?.map_or_else(
-            || Ok(None),
-            |file| {
+        match open_existing_file(&mut session, file_path, OpenMode::Open)? {
+            Some(file) => {
                 let file_size = session.get_size(&file).map_err(|e| {
                     am_err!(InternalError, "error in getting the file size: {:?}", e)
                 })?;
@@ -391,8 +423,9 @@ impl Storage for TrustyPersistentStorage {
                 let file_content_size = content.len();
                 buffer.truncate(file_content_size);
                 Ok(Some(buffer))
-            },
-        )
+            }
+            None => Ok(None),
+        }
     }
 
     fn write(&mut self, file_path: &str, data: &[u8], write_mode: WriteMode) -> Result<(), Error> {
@@ -400,14 +433,16 @@ impl Storage for TrustyPersistentStorage {
         let mut file = match write_mode {
             WriteMode::CreateExclusive => open_new_file(&mut session, file_path)?,
             WriteMode::OverwriteExisting => {
-                open_existing_file(&mut session, file_path, OpenMode::TruncateExisting)?
-                    .ok_or_else(|| {
-                        am_err!(
+                match open_existing_file(&mut session, file_path, OpenMode::TruncateExisting)? {
+                    Some(file) => file,
+                    None => {
+                        return Err(am_err!(
                             InternalError,
                             "storage does not exist in the given file path: {:?}",
                             file_path
-                        )
-                    })?
+                        ))
+                    }
+                }
             }
         };
         session
