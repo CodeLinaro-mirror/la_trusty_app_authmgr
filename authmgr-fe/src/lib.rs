@@ -51,13 +51,11 @@ const HWBCC_PORT: &str = "com.android.trusty.hwbcc";
 
 const PORT_COUNT: usize =
     if cfg!(all(feature = "authmgrfe_accessor_storage", feature = "authmgrfe_accessor_hwcrypto")) {
-        // This branch is compiled if the `big-mode` feature is enabled.
         3
     } else if cfg!(any(
         feature = "authmgrfe_accessor_storage",
         feature = "authmgrfe_accessor_hwcrypto"
     )) {
-        // This branch is compiled if the `big-mode` feature is not enabled.
         2
     } else {
         1
@@ -122,6 +120,37 @@ fn add_accessor_to_authmgr_dispatcher(
     Ok(())
 }
 
+fn add_accessors_to_dispatcher(
+    dispatcher: &mut AuthMgrFeDispatcher<PORT_COUNT>,
+    pvmdice: Arc<Mutex<PvmDice>>,
+) -> Result<(), AuthMgrFeTrustyError> {
+    let authmgr = Arc::new(Mutex::new(get_authmgr_fe()?));
+    if cfg!(feature = "authmgrfe_lazy_phase_1") {
+        log::info!(
+            "authmgr protocol phase 1 deferred because lazy pVM authentication was configured."
+        );
+    } else {
+        authenticate_pvm(&mut authmgr.lock().unwrap(), &pvmdice.lock().unwrap())?;
+    }
+    if cfg!(feature = "authmgrfe_accessor_storage") {
+        let _ = add_accessor_to_authmgr_dispatcher(
+            dispatcher,
+            SECURE_STORAGE_SERVICE_NAME,
+            SecurityConfig::Secure { authmgr: Arc::clone(&authmgr), pvmdice: Arc::clone(&pvmdice) },
+        )?;
+    }
+
+    if cfg!(feature = "authmgrfe_accessor_hwcrypto") {
+        let _ = add_accessor_to_authmgr_dispatcher(
+            dispatcher,
+            HWCRYPTO_SERVICE_NAME,
+            SecurityConfig::Secure { authmgr: Arc::clone(&authmgr), pvmdice: Arc::clone(&pvmdice) },
+        )?;
+    }
+
+    Ok(())
+}
+
 pub fn init_and_start_loop() -> Result<(), AuthMgrFeTrustyError> {
     let mut dispatcher = AuthMgrFeDispatcher::<PORT_COUNT>::new()?;
 
@@ -140,33 +169,7 @@ pub fn init_and_start_loop() -> Result<(), AuthMgrFeTrustyError> {
     dispatcher.add_service(Rc::new(pvmdice_service), pvmdice_port_cfg)?;
 
     if cfg!(any(feature = "authmgrfe_accessor_storage", feature = "authmgrfe_accessor_hwcrypto")) {
-        let authmgr = Arc::new(Mutex::new(get_authmgr_fe()?));
-
-        if cfg!(feature = "authmgrfe_lazy_phase_1") {
-            log::info!(
-                "authmgr protocol phase 1 deferred because lazy pVM authentication was configured."
-            );
-        } else {
-            authenticate_pvm(&mut authmgr.lock().unwrap(), &pvmdice.lock().unwrap())?;
-        }
-    }
-
-    if cfg!(feature = "authmgrfe_accessor_storage") {
-        let authmgr = Arc::new(Mutex::new(get_authmgr_fe()?));
-        let _ = add_accessor_to_authmgr_dispatcher(
-            &mut dispatcher,
-            SECURE_STORAGE_SERVICE_NAME,
-            SecurityConfig::Secure { authmgr: Arc::clone(&authmgr), pvmdice: Arc::clone(&pvmdice) },
-        )?;
-    }
-
-    if cfg!(feature = "authmgrfe_accessor_hwcrypto") {
-        let authmgr = Arc::new(Mutex::new(get_authmgr_fe()?));
-        let _ = add_accessor_to_authmgr_dispatcher(
-            &mut dispatcher,
-            HWCRYPTO_SERVICE_NAME,
-            SecurityConfig::Secure { authmgr: Arc::clone(&authmgr), pvmdice: Arc::clone(&pvmdice) },
-        )?;
+        add_accessors_to_dispatcher(&mut dispatcher, pvmdice)?;
     }
 
     log::info!("Starting authmgr-fe event loop");
