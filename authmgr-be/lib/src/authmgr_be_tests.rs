@@ -15,7 +15,7 @@
  */
 
 //! Unit tests for AuthMgr BE
-use crate::server::{AuthMgrMessage, AUTHMGR_SERVICE_NAME};
+use crate::{server::{AuthMgrMessage, AUTHMGR_SERVICE_NAME}, get_self_ffa_vm_id};
 use alloc::vec::Vec;
 use android_hardware_security_see_authmgr::aidl::android::hardware::security::see::authmgr::{
     DiceChainEntry::DiceChainEntry as AidlDiceChainEntry, DiceLeafArtifacts::DiceLeafArtifacts,
@@ -31,7 +31,7 @@ use authgraph_core_test::{
 };
 use authmgr_common::{
     signed_connection_request::{
-        Challenge, ConnectionRequest, TEMP_AUTHMGR_BE_TRANSPORT_ID, TEMP_AUTHMGR_FE_TRANSPORT_ID,
+        Challenge, ConnectionRequest, AUTHMGR_BE_TRANSPORT_ID,
     },
     Token, CMD_RAW, CMD_RPC, TOKEN_LENGTH,
 };
@@ -1822,12 +1822,12 @@ fn get_artifacts_for_pending_client_authorization() -> (Token, AuthMgrMessage) {
     (token, cmd_raw)
 }
 
-// A helper function to build the connectin request to be signged
+// A helper function to build the connection request to be signged
 fn build_conn_req(challenge: Challenge) -> ConnectionRequest {
     ConnectionRequest::new_for_ffa_transport(
         challenge,
-        TEMP_AUTHMGR_FE_TRANSPORT_ID,
-        TEMP_AUTHMGR_BE_TRANSPORT_ID,
+        get_self_ffa_vm_id(),
+        AUTHMGR_BE_TRANSPORT_ID,
     )
 }
 

@@ -19,9 +19,7 @@ use crate::authorization_service::{
     AuthMgrAuthorizationRPCService, AuthMgrGlobalState, RawConnectionInformation,
 };
 use crate::dice_policy_matching_service::DICEPolicyMatchingService;
-use authmgr_common::{
-    signed_connection_request::TEMP_AUTHMGR_FE_TRANSPORT_ID, CMD_RAW, CMD_RPC, TOKEN_LENGTH,
-};
+use authmgr_common::{signed_connection_request::TransportID, CMD_RAW, CMD_RPC, TOKEN_LENGTH};
 use log::{debug, error};
 use rpcbinder::{RpcServer, RpcServerConnection};
 use service_manager::service_name_to_trusty_c_port;
@@ -29,8 +27,8 @@ use std::sync::Mutex;
 use std::sync::{Arc, Weak};
 use tipc::raw::{EventLoop, HandleSetWrapper};
 use tipc::{
-    ConnectResult, Deserialize, Handle, MessageResult, PortCfg, Serialize, Serializer, TipcError,
-    UnbufferedService, Uuid,
+    ClientIdentifier, ConnectResult, Deserialize, Handle, MessageResult, PortCfg, Serialize,
+    Serializer, TipcError, UnbufferedService, Uuid, VmIdentifier,
 };
 use trusty_std::alloc::TryAllocFrom;
 
@@ -70,7 +68,7 @@ impl AuthMgrService {
 unsafe impl Send for AuthMgrService {}
 
 pub struct AuthMgrConnection {
-    uuid: Uuid,
+    client_id: TransportID,
     // In on_connect, we do not know whether this is a connection request for the RPC binder service
     // or a raw connection request. Until the first message arrives, we mark the connection as
     // pending_to_be_routed = true
@@ -103,14 +101,34 @@ impl UnbufferedService for AuthMgrService {
     fn on_connect(
         &self,
         _port: &PortCfg,
-        handle: &Handle,
-        peer: &Uuid,
+        _handle: &Handle,
+        _peer: &Uuid,
     ) -> Result<ConnectResult<Self::Connection>, TipcError> {
-        debug!("Accepted AuthMgr BE connection from uuid: {peer:?}, handle: {handle:?}");
-        // TODO: 411457820 - when on_message() is changed to use a non-blocking recv(), then this
-        // connection needs to be added to the handle_set before on_message is called.
-        let connection =
-            AuthMgrConnection { uuid: *peer, pending_to_be_routed: Arc::new(Mutex::new(true)) };
+        unimplemented!("deprecated in favor of on_new_connection");
+    }
+
+    fn on_new_connection(
+        &self,
+        _port: &PortCfg,
+        handle: &Handle,
+        client_identifier: &ClientIdentifier,
+    ) -> Result<ConnectResult<Self::Connection>, TipcError> {
+        let vm_id = match client_identifier.try_ffa_vm_id() {
+            Ok(vm_id) => vm_id,
+            Err(e) => {
+                error!(
+                    "could not retrieve ffa vm-id from the given client identifier: {:?},
+                 due to: {:?}",
+                    client_identifier, e
+                );
+                return Ok(ConnectResult::CloseConnection);
+            }
+        };
+        debug!("Accepted AuthMgr BE connection from vm_id: {vm_id:?}, handle: {handle:?}");
+        let connection = AuthMgrConnection {
+            client_id: vm_id,
+            pending_to_be_routed: Arc::new(Mutex::new(true)),
+        };
         match self.on_message(&connection, handle, &mut []) {
             Ok(MessageResult::MaintainConnection) => Ok(ConnectResult::Accept(connection)),
             Ok(MessageResult::CloseConnection) => Ok(ConnectResult::CloseConnection),
@@ -129,8 +147,8 @@ impl UnbufferedService for AuthMgrService {
     ) -> Result<MessageResult, TipcError> {
         let mut connection_pending_to_be_routed = connection.pending_to_be_routed.lock().unwrap();
         debug!(
-            "AuthMgr BE received a message from uuid: {:?} for a pending_to_be_routed: {:?}, handle: {:?}.",
-            connection.uuid,
+            "AuthMgr BE received a message from vm_id: {:?} for a pending_to_be_routed: {:?}, handle: {:?}.",
+            connection.client_id,
             connection_pending_to_be_routed,
             handle
         );
@@ -160,11 +178,8 @@ impl UnbufferedService for AuthMgrService {
                             error!("Failed to read the token: {e:?}");
                             TipcError::InvalidData
                         })?;
-                    let client_connection = RawConnectionInformation::new(
-                        handle.try_clone()?,
-                        // TODO: b/392905377. This is temporary, until the VM-ID is available.
-                        TEMP_AUTHMGR_FE_TRANSPORT_ID,
-                    );
+                    let client_connection =
+                        RawConnectionInformation::new(handle.try_clone()?, connection.client_id);
                     let mut global_state = self.global_state.lock().unwrap();
                     global_state
                         .authmgr_core
@@ -187,7 +202,11 @@ impl UnbufferedService for AuthMgrService {
                         .allow_ns_connect();
                     let rpc_connection = match self
                         .authorization_rpc_service
-                        .on_connect(&authmgr_service_port_cfg, handle, &connection.uuid)
+                        .on_new_connection(
+                            &authmgr_service_port_cfg,
+                            handle,
+                            &ClientIdentifier::VMID(VmIdentifier::Ffa(connection.client_id)),
+                        )
                         .inspect_err(|e| {
                             log::debug!("error on_connection {e:?}");
                         })? {
@@ -274,13 +293,22 @@ impl UnbufferedService for AuthMgrServices {
 
     fn on_connect(
         &self,
+        _port: &PortCfg,
+        _handle: &Handle,
+        _peer: &Uuid,
+    ) -> Result<ConnectResult<Self::Connection>, TipcError> {
+        unimplemented!("deprecated in favor of on_new_connection");
+    }
+
+    fn on_new_connection(
+        &self,
         port: &PortCfg,
         handle: &Handle,
-        peer: &Uuid,
+        client_identifier: &ClientIdentifier,
     ) -> Result<ConnectResult<Self::Connection>, TipcError> {
         match self {
             AuthMgrServices::InitService(authmgr_service) => {
-                match authmgr_service.on_connect(port, handle, peer) {
+                match authmgr_service.on_new_connection(port, handle, client_identifier) {
                     Ok(conn_result) => match conn_result {
                         ConnectResult::Accept(conn) => Ok(ConnectResult::Accept(conn.into())),
                         ConnectResult::CloseConnection => Ok(ConnectResult::CloseConnection),
@@ -290,7 +318,7 @@ impl UnbufferedService for AuthMgrServices {
             }
 
             AuthMgrServices::RpcService(rpc_service) => {
-                match rpc_service.on_connect(port, handle, peer) {
+                match rpc_service.on_new_connection(port, handle, client_identifier) {
                     Ok(conn_result) => match conn_result {
                         ConnectResult::Accept(conn) => Ok(ConnectResult::Accept(conn.into())),
                         ConnectResult::CloseConnection => Ok(ConnectResult::CloseConnection),
@@ -332,8 +360,11 @@ pub fn main_loop() -> Result<(), TipcError> {
     let gs_clone_for_policy_matching_service = Arc::clone(&global_state);
     let gs_clone_for_main_service = Arc::clone(&global_state);
 
-    let cb_per_authorization_session = move |_uuid| {
-        AuthMgrAuthorizationRPCService::new_authorization_session(Arc::clone(&global_state))
+    let cb_per_authorization_session = move |client_id| {
+        AuthMgrAuthorizationRPCService::new_authorization_session(
+            client_id,
+            Arc::clone(&global_state),
+        )
     };
     let authorization_rpc_server = RpcServer::new_per_session(cb_per_authorization_session);
 
