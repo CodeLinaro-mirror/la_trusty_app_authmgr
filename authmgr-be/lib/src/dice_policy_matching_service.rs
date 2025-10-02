@@ -20,6 +20,7 @@ use alloc::sync::Arc;
 use authmgr_be::data_structures::PolicyMatchingResult as AmCorePolicyMatchingResult;
 use authmgr_be::error::PolicyMatchingError;
 use authmgr_dice_policy_matching_aidl::aidl::android::trusty::dice::policy::matching::{
+    ClientMetaData::ClientMetaData,
     Error::Error,
     IAuthMgrDICEPolicyMatching::{BnAuthMgrDICEPolicyMatching, IAuthMgrDICEPolicyMatching},
     PolicyMatchingResult::PolicyMatchingResult,
@@ -79,6 +80,22 @@ impl IAuthMgrDICEPolicyMatching for DICEPolicyMatchingService {
             AmCorePolicyMatchingResult::Failed => PolicyMatchingResult::FAILED,
         };
         Ok(aidl_result)
+    }
+
+    fn getClientMetaData(&self, client_seq_num: i64) -> binder::Result<ClientMetaData> {
+        let global_state = self.global_state.lock().unwrap();
+        let client_metadata =
+            global_state.authmgr_core.get_client_metadata(client_seq_num).map_err(|e| {
+                error!(
+                    "Failed to get metadata for client seq num: {client_seq_num}, due to: {e:?}"
+                );
+                errcode_to_binder_err(e)
+            })?;
+        Ok(ClientMetaData {
+            instanceIdentifier: client_metadata.instance_id,
+            clientIdentifier: client_metadata.client_id.0,
+            isPersistent: client_metadata.is_persistent,
+        })
     }
 }
 
