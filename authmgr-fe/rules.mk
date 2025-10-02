@@ -31,7 +31,7 @@ MODULE_LIBRARY_DEPS += \
 	frameworks/native/libs/binder/trusty/rust \
 	frameworks/native/libs/binder/trusty/rust/rpcbinder \
 	packages/modules/Virtualization/libs/dice/open_dice \
-	trusty/kernel/lib/shared/peer_id \
+	trusty/kernel/lib/shared/peer_id/rust \
 	trusty/user/app/sample/hwcryptohal/aidl/rust  \
 	trusty/user/base/interface/authmgr/rust \
 	trusty/user/base/interface/binder_accessor \
