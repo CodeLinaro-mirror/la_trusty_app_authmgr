@@ -40,7 +40,7 @@ use authmgr_common_util::{
     policy_for_dice_node,
 };
 use binder::Strong;
-use coset::CborSerializable;
+use coset::{iana, CborSerializable};
 use rpcbinder::RpcSession;
 use service_manager::{service_name_to_trusty_c_port};
 use std::ffi::CString;
@@ -58,6 +58,13 @@ use trusty_std::alloc::TryAllocFrom;
 
 const HWCRYPTO_TRUSTED_SERVICE_NAME: &str =
     "android.hardware.security.see.hwcrypto.IHwCryptoKey/default";
+
+// Encapsulates the artifacts supplied by a helper function for completeAuthentication step.
+struct CompleteAuthArtifacts {
+    signature: Vec<u8>,
+    dice_policy: Vec<u8>,
+    signing_algorithm: iana::Algorithm,
+}
 
 test::init!();
 
@@ -309,35 +316,15 @@ fn test_authmgr_complete_auth_ok() {
     );
     let challenge = assert_ok!(result_init_auth, "Failed to invoke initAuthentication.");
 
-    let cert_chain =
-        assert_ok!(CertChain::from_slice(&cert_chain_bytes), "Failed to decode the cert chain");
-    // Build the connection request to be signed
-    let conn_req = ConnectionRequest::new_for_ffa_transport(
-        challenge,
-        TEMP_AUTHMGR_FE_TRANSPORT_ID,
-        TEMP_AUTHMGR_BE_TRANSPORT_ID,
-    );
-    // Sign the connection request with the DICE CDI secrets
-    let ecdsa = BoringEcDsa;
-    let verify_key = assert_ok!(cert_chain.validate(&ecdsa), "Failed to validate the cert chain");
-    let signing_algorithm = verify_key.get_cose_sign_algorithm();
-    let signature = assert_ok!(
-        conn_req.sign(&signing_key, &ecdsa, signing_algorithm),
-        "Failed to sign connection request"
-    );
-    // Create a DICE policy
-    let constraint_spec = get_constraints_spec_for_trusty_vm(TEST_OS_COMPONENT_NAME);
-    let policy = assert_ok!(
-        dice_policy_builder::policy_for_dice_chain(&cert_chain_bytes, constraint_spec),
-        "Failed to building policy for pvm"
+    let CompleteAuthArtifacts { signature, dice_policy, .. } = assert_ok!(
+        prepare_artifacts_for_complete_auth(&cert_chain_bytes, &signing_key, challenge),
+        "Falied to get artifacts for complete_auth."
     );
 
     // Invoke step 2 of phase 1 of the protocol
     let result_complete_auth = rpc_session.completeAuthentication(
         &SignedConnectionRequest { signedConnectionRequest: signature },
-        &DicePolicy {
-            dicePolicy: assert_ok!(policy.to_vec(), "Failed to encode DICE policy for pvm"),
-        },
+        &DicePolicy { dicePolicy: dice_policy },
     );
     assert_ok!(result_complete_auth);
 }
@@ -369,35 +356,15 @@ fn test_authmgr_complete_auth_ok_followed_by_empty_policy() {
     );
     let challenge = assert_ok!(result_init_auth, "Failed to invoke initAuthentication.");
 
-    let cert_chain =
-        assert_ok!(CertChain::from_slice(&cert_chain_bytes), "Failed to decode the cert chain");
-    // Build the connection request to be signed
-    let conn_req = ConnectionRequest::new_for_ffa_transport(
-        challenge,
-        TEMP_AUTHMGR_FE_TRANSPORT_ID,
-        TEMP_AUTHMGR_BE_TRANSPORT_ID,
-    );
-    // Sign the connection request with the DICE CDI secrets
-    let ecdsa = BoringEcDsa;
-    let verify_key = assert_ok!(cert_chain.validate(&ecdsa), "Failed to validate the cert chain");
-    let signing_algorithm = verify_key.get_cose_sign_algorithm();
-    let signature = assert_ok!(
-        conn_req.sign(&signing_key, &ecdsa, signing_algorithm),
-        "Failed to sign connection request"
-    );
-    // Create a DICE policy
-    let constraint_spec = get_constraints_spec_for_trusty_vm(TEST_OS_COMPONENT_NAME);
-    let policy = assert_ok!(
-        dice_policy_builder::policy_for_dice_chain(&cert_chain_bytes, constraint_spec),
-        "Failed to building policy for pvm"
+    let CompleteAuthArtifacts { signature, dice_policy, signing_algorithm } = assert_ok!(
+        prepare_artifacts_for_complete_auth(&cert_chain_bytes, &signing_key, challenge),
+        "Falied to get artifacts for complete_auth."
     );
 
     // Invoke step 2 of phase 1 of the protocol
     let result_complete_auth = rpc_session.completeAuthentication(
         &SignedConnectionRequest { signedConnectionRequest: signature },
-        &DicePolicy {
-            dicePolicy: assert_ok!(policy.to_vec(), "Failed to encode DICE policy for pvm"),
-        },
+        &DicePolicy { dicePolicy: dice_policy },
     );
     assert_ok!(result_complete_auth);
     // Drop the first connection to trigger cache cleanup
@@ -424,11 +391,8 @@ fn test_authmgr_complete_auth_ok_followed_by_empty_policy() {
     let challenge_2: [u8; TOKEN_LENGTH] = assert_ok!(result_init_auth_2);
 
     // Build the connection request to be signed
-    let conn_req_2 = ConnectionRequest::new_for_ffa_transport(
-        challenge_2,
-        TEMP_AUTHMGR_FE_TRANSPORT_ID,
-        TEMP_AUTHMGR_BE_TRANSPORT_ID,
-    );
+    let conn_req_2 = build_conn_req(challenge_2);
+    let ecdsa = BoringEcDsa;
     let signature_2 = assert_ok!(
         conn_req_2.sign(&signing_key, &ecdsa, signing_algorithm),
         "Failed to sign connection request"
@@ -470,39 +434,19 @@ fn test_authmgr_duplicate_init_auth_on_authenticated_connection() {
     );
     let challenge = assert_ok!(result_init_auth, "Failed to invoke initAuthentication.");
 
-    let cert_chain =
-        assert_ok!(CertChain::from_slice(&cert_chain_bytes), "Failed to decode the cert chain");
-    // Build the connection request to be signed
-    let conn_req = ConnectionRequest::new_for_ffa_transport(
-        challenge,
-        TEMP_AUTHMGR_FE_TRANSPORT_ID,
-        TEMP_AUTHMGR_BE_TRANSPORT_ID,
-    );
-    // Sign the connection request with the DICE CDI secrets
-    let ecdsa = BoringEcDsa;
-    let verify_key = assert_ok!(cert_chain.validate(&ecdsa), "Failed to validate the cert chain");
-    let signing_algorithm = verify_key.get_cose_sign_algorithm();
-    let signature = assert_ok!(
-        conn_req.sign(&signing_key, &ecdsa, signing_algorithm),
-        "Failed to sign connection request"
-    );
-    // Create a DICE policy
-    let constraint_spec = get_constraints_spec_for_trusty_vm(TEST_OS_COMPONENT_NAME);
-    let policy = assert_ok!(
-        dice_policy_builder::policy_for_dice_chain(&cert_chain_bytes, constraint_spec),
-        "Failed to building policy for pvm"
+    let CompleteAuthArtifacts { signature, dice_policy, .. } = assert_ok!(
+        prepare_artifacts_for_complete_auth(&cert_chain_bytes, &signing_key, challenge),
+        "Falied to get artifacts for complete_auth."
     );
 
     // Invoke step 2 of phase 1 of the protocol
     let result_complete_auth = rpc_session.completeAuthentication(
         &SignedConnectionRequest { signedConnectionRequest: signature },
-        &DicePolicy {
-            dicePolicy: assert_ok!(policy.to_vec(), "Failed to encode DICE policy for pvm"),
-        },
+        &DicePolicy { dicePolicy: dice_policy },
     );
     assert_ok!(result_complete_auth);
 
-    // Invoke step 1 of phase 1 of the protocol over the same connection**
+    // Invoke step 1 of phase 1 of the protocol over the same connection
     let result_init_auth2 = rpc_session
         .initAuthentication(&ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes }, None);
     let expected_err =
@@ -537,35 +481,15 @@ fn test_authmgr_duplicate_init_auth_with_same_instance_id_of_authenticatd_vm_on_
     );
     let challenge = assert_ok!(result_init_auth, "Failed to invoke initAuthentication.");
 
-    let cert_chain =
-        assert_ok!(CertChain::from_slice(&cert_chain_bytes), "Failed to decode the cert chain");
-    // Build the connection request to be signed
-    let conn_req = ConnectionRequest::new_for_ffa_transport(
-        challenge,
-        TEMP_AUTHMGR_FE_TRANSPORT_ID,
-        TEMP_AUTHMGR_BE_TRANSPORT_ID,
-    );
-    // Sign the connection request with the DICE CDI secrets
-    let ecdsa = BoringEcDsa;
-    let verify_key = assert_ok!(cert_chain.validate(&ecdsa), "Failed to validate the cert chain");
-    let signing_algorithm = verify_key.get_cose_sign_algorithm();
-    let signature = assert_ok!(
-        conn_req.sign(&signing_key, &ecdsa, signing_algorithm),
-        "Failed to sign connection request"
-    );
-    // Create a DICE policy
-    let constraint_spec = get_constraints_spec_for_trusty_vm(TEST_OS_COMPONENT_NAME);
-    let policy = assert_ok!(
-        dice_policy_builder::policy_for_dice_chain(&cert_chain_bytes, constraint_spec),
-        "Failed to building policy for pvm"
+    let CompleteAuthArtifacts { signature, dice_policy, .. } = assert_ok!(
+        prepare_artifacts_for_complete_auth(&cert_chain_bytes, &signing_key, challenge),
+        "Falied to get artifacts for complete_auth."
     );
 
     // Invoke step 2 of phase 1 of the protocol
     let result_complete_auth = rpc_session.completeAuthentication(
         &SignedConnectionRequest { signedConnectionRequest: signature },
-        &DicePolicy {
-            dicePolicy: assert_ok!(policy.to_vec(), "Failed to encode DICE policy for pvm"),
-        },
+        &DicePolicy { dicePolicy: dice_policy },
     );
     assert_ok!(result_complete_auth);
 
@@ -620,35 +544,15 @@ fn test_authmgr_duplicate_init_auth_with_diff_instance_ids_same_vm_id_of_authent
     );
     let challenge = assert_ok!(result_init_auth, "Failed to invoke initAuthentication.");
 
-    let cert_chain =
-        assert_ok!(CertChain::from_slice(&cert_chain_bytes), "Failed to decode the cert chain");
-    // Build the connection request to be signed
-    let conn_req = ConnectionRequest::new_for_ffa_transport(
-        challenge,
-        TEMP_AUTHMGR_FE_TRANSPORT_ID,
-        TEMP_AUTHMGR_BE_TRANSPORT_ID,
-    );
-    // Sign the connection request with the DICE CDI secrets
-    let ecdsa = BoringEcDsa;
-    let verify_key = assert_ok!(cert_chain.validate(&ecdsa), "Failed to validate the cert chain");
-    let signing_algorithm = verify_key.get_cose_sign_algorithm();
-    let signature = assert_ok!(
-        conn_req.sign(&signing_key, &ecdsa, signing_algorithm),
-        "Failed to sign connection request"
-    );
-    // Create a DICE policy
-    let constraint_spec = get_constraints_spec_for_trusty_vm(TEST_OS_COMPONENT_NAME);
-    let policy = assert_ok!(
-        dice_policy_builder::policy_for_dice_chain(&cert_chain_bytes, constraint_spec),
-        "Failed to building policy for pvm"
+    let CompleteAuthArtifacts { signature, dice_policy, .. } = assert_ok!(
+        prepare_artifacts_for_complete_auth(&cert_chain_bytes, &signing_key, challenge),
+        "Falied to get artifacts for complete_auth."
     );
 
     // Invoke step 2 of phase 1 of the protocol
     let result_complete_auth = rpc_session.completeAuthentication(
         &SignedConnectionRequest { signedConnectionRequest: signature },
-        &DicePolicy {
-            dicePolicy: assert_ok!(policy.to_vec(), "Failed to encode DICE policy for pvm"),
-        },
+        &DicePolicy { dicePolicy: dice_policy },
     );
     assert_ok!(result_complete_auth);
 
@@ -686,15 +590,8 @@ fn test_authmgr_raw_command_without_authentication() {
     // service is by waiting for `recv` on the connection and trying to send another command and
     // asserting that it fails.
     let conn_raw =
-        assert_ok!(Handle::connect(&get_authmgr_port_name()), "Failed to connect to AuthMgr BE.");
-
-    let mut token = [0u8; TOKEN_LENGTH];
-    let boring_rng = BoringRng;
-    boring_rng.fill_bytes(&mut token);
-    let mut msg = Vec::<u8>::new();
-    msg.push(CMD_RAW);
-    msg.extend_from_slice(&token);
-    let cmd_raw = AuthMgrMessage(msg);
+        assert_ok!(Handle::connect(&get_authmgr_port_name()), "Failed to setup a raw connection");
+    let (_token, cmd_raw) = get_artifacts_for_pending_client_authorization();
     assert_ok!(conn_raw.send(&cmd_raw));
 
     pub struct AuthMgrMessage(pub Vec<u8>);
@@ -776,43 +673,21 @@ fn test_authmgr_duplicate_complete_auth_on_the_same_connection() {
     );
     let challenge = assert_ok!(result_init_auth, "Failed to invoke initAuthentication.");
 
-    let cert_chain =
-        assert_ok!(CertChain::from_slice(&cert_chain_bytes), "Failed to decode the cert chain");
-    // Build the connection request to be signed
-    let conn_req = ConnectionRequest::new_for_ffa_transport(
-        challenge,
-        TEMP_AUTHMGR_FE_TRANSPORT_ID,
-        TEMP_AUTHMGR_BE_TRANSPORT_ID,
-    );
-    // Sign the connection request with the DICE CDI secrets
-    let ecdsa = BoringEcDsa;
-    let verify_key = assert_ok!(cert_chain.validate(&ecdsa), "Failed to validate the cert chain");
-    let signing_algorithm = verify_key.get_cose_sign_algorithm();
-    let signature = assert_ok!(
-        conn_req.sign(&signing_key, &ecdsa, signing_algorithm),
-        "Failed to sign connection request"
-    );
-    // Create a DICE policy
-    let constraint_spec = get_constraints_spec_for_trusty_vm(TEST_OS_COMPONENT_NAME);
-    let policy = assert_ok!(
-        dice_policy_builder::policy_for_dice_chain(&cert_chain_bytes, constraint_spec),
-        "Failed to building policy for pvm"
+    let CompleteAuthArtifacts { signature, dice_policy, .. } = assert_ok!(
+        prepare_artifacts_for_complete_auth(&cert_chain_bytes, &signing_key, challenge),
+        "Falied to get artifacts for complete_auth."
     );
 
     // Invoke step 2 of phase 1 of the protocol
     let result_complete_auth = rpc_session.completeAuthentication(
         &SignedConnectionRequest { signedConnectionRequest: signature.clone() },
-        &DicePolicy {
-            dicePolicy: assert_ok!(policy.clone().to_vec(), "Failed to encode DICE policy for pvm"),
-        },
+        &DicePolicy { dicePolicy: dice_policy.clone() },
     );
     assert_ok!(result_complete_auth);
 
     let result_complete_auth2 = rpc_session.completeAuthentication(
         &SignedConnectionRequest { signedConnectionRequest: signature },
-        &DicePolicy {
-            dicePolicy: assert_ok!(policy.to_vec(), "Failed to encode DICE policy for pvm"),
-        },
+        &DicePolicy { dicePolicy: dice_policy },
     );
     let expected_err =
         binder::Status::new_service_specific_error(Error::INSTANCE_ALREADY_AUTHENTICATED.0, None);
@@ -846,35 +721,15 @@ fn test_authmgr_duplicate_complete_auth_on_new_connection() {
     );
     let challenge = assert_ok!(result_init_auth, "Failed to invoke initAuthentication.");
 
-    let cert_chain =
-        assert_ok!(CertChain::from_slice(&cert_chain_bytes), "Failed to decode the cert chain");
-    // Build the connection request to be signed
-    let conn_req = ConnectionRequest::new_for_ffa_transport(
-        challenge,
-        TEMP_AUTHMGR_FE_TRANSPORT_ID,
-        TEMP_AUTHMGR_BE_TRANSPORT_ID,
-    );
-    // Sign the connection request with the DICE CDI secrets
-    let ecdsa = BoringEcDsa;
-    let verify_key = assert_ok!(cert_chain.validate(&ecdsa), "Failed to validate the cert chain");
-    let signing_algorithm = verify_key.get_cose_sign_algorithm();
-    let signature = assert_ok!(
-        conn_req.sign(&signing_key, &ecdsa, signing_algorithm),
-        "Failed to sign connection request"
-    );
-    // Create a DICE policy
-    let constraint_spec = get_constraints_spec_for_trusty_vm(TEST_OS_COMPONENT_NAME);
-    let policy = assert_ok!(
-        dice_policy_builder::policy_for_dice_chain(&cert_chain_bytes, constraint_spec),
-        "Failed to building policy for pvm"
+    let CompleteAuthArtifacts { signature, dice_policy, .. } = assert_ok!(
+        prepare_artifacts_for_complete_auth(&cert_chain_bytes, &signing_key, challenge),
+        "Falied to get artifacts for complete_auth."
     );
 
     // Invoke step 2 of phase 1 of the protocol
     let result_complete_auth = rpc_session.completeAuthentication(
         &SignedConnectionRequest { signedConnectionRequest: signature.clone() },
-        &DicePolicy {
-            dicePolicy: assert_ok!(policy.clone().to_vec(), "Failed to encode DICE policy for pvm"),
-        },
+        &DicePolicy { dicePolicy: dice_policy.clone() },
     );
     assert_ok!(result_complete_auth);
 
@@ -895,9 +750,7 @@ fn test_authmgr_duplicate_complete_auth_on_new_connection() {
 
     let result_complete_auth_2 = rpc_session.completeAuthentication(
         &SignedConnectionRequest { signedConnectionRequest: signature },
-        &DicePolicy {
-            dicePolicy: assert_ok!(policy.to_vec(), "Failed to encode DICE policy for pvm"),
-        },
+        &DicePolicy { dicePolicy: dice_policy },
     );
     let expected_err =
         binder::Status::new_service_specific_error(Error::AUTHENTICATION_NOT_STARTED.0, None);
@@ -932,35 +785,15 @@ fn test_authmgr_duplicate_complete_auth_after_cache_cleanup() {
     );
     let challenge = assert_ok!(result_init_auth, "Failed to invoke initAuthentication.");
 
-    let cert_chain =
-        assert_ok!(CertChain::from_slice(&cert_chain_bytes), "Failed to decode the cert chain");
-    // Build the connection request to be signed
-    let conn_req = ConnectionRequest::new_for_ffa_transport(
-        challenge,
-        TEMP_AUTHMGR_FE_TRANSPORT_ID,
-        TEMP_AUTHMGR_BE_TRANSPORT_ID,
-    );
-    // Sign the connection request with the DICE CDI secrets
-    let ecdsa = BoringEcDsa;
-    let verify_key = assert_ok!(cert_chain.validate(&ecdsa), "Failed to validate the cert chain");
-    let signing_algorithm = verify_key.get_cose_sign_algorithm();
-    let signature = assert_ok!(
-        conn_req.sign(&signing_key, &ecdsa, signing_algorithm),
-        "Failed to sign connection request"
-    );
-    // Create a DICE policy
-    let constraint_spec = get_constraints_spec_for_trusty_vm(TEST_OS_COMPONENT_NAME);
-    let policy = assert_ok!(
-        dice_policy_builder::policy_for_dice_chain(&cert_chain_bytes, constraint_spec),
-        "Failed to building policy for pvm"
+    let CompleteAuthArtifacts { signature, dice_policy, signing_algorithm } = assert_ok!(
+        prepare_artifacts_for_complete_auth(&cert_chain_bytes, &signing_key, challenge),
+        "Falied to get artifacts for complete_auth."
     );
 
     // Invoke step 2 of phase 1 of the protocol
     let result_complete_auth = rpc_session.completeAuthentication(
         &SignedConnectionRequest { signedConnectionRequest: signature },
-        &DicePolicy {
-            dicePolicy: assert_ok!(policy.clone().to_vec(), "Failed to encode DICE policy for pvm"),
-        },
+        &DicePolicy { dicePolicy: dice_policy.clone() },
     );
     assert_ok!(result_complete_auth);
 
@@ -988,11 +821,8 @@ fn test_authmgr_duplicate_complete_auth_after_cache_cleanup() {
     let challenge_2: [u8; TOKEN_LENGTH] = assert_ok!(result_init_auth_2);
 
     // Build the connection request to be signed
-    let conn_req_2 = ConnectionRequest::new_for_ffa_transport(
-        challenge_2,
-        TEMP_AUTHMGR_FE_TRANSPORT_ID,
-        TEMP_AUTHMGR_BE_TRANSPORT_ID,
-    );
+    let conn_req_2 = build_conn_req(challenge_2);
+    let ecdsa = BoringEcDsa;
     let signature_2 = assert_ok!(
         conn_req_2.sign(&signing_key, &ecdsa, signing_algorithm),
         "Failed to sign connection request"
@@ -1000,9 +830,7 @@ fn test_authmgr_duplicate_complete_auth_after_cache_cleanup() {
 
     let result_complete_auth_2 = rpc_session_2.completeAuthentication(
         &SignedConnectionRequest { signedConnectionRequest: signature_2 },
-        &DicePolicy {
-            dicePolicy: assert_ok!(policy.to_vec(), "Failed to encode DICE policy for pvm"),
-        },
+        &DicePolicy { dicePolicy: dice_policy },
     );
     assert_ok!(result_complete_auth_2);
 }
@@ -1098,35 +926,15 @@ fn authmgr_complete_auth_with_invalid_signature() {
         None,
     );
     let challenge = assert_ok!(result_init_auth, "Failed to invoke initAuthentication.");
-    let cert_chain =
-        assert_ok!(CertChain::from_slice(&cert_chain_bytes), "Failed to decode the cert chain");
-    // Build the connection request to be signed
-    let conn_req = ConnectionRequest::new_for_ffa_transport(
-        challenge,
-        TEMP_AUTHMGR_FE_TRANSPORT_ID,
-        TEMP_AUTHMGR_BE_TRANSPORT_ID,
-    );
-    // Sign the connection request with the DICE CDI secrets
-    let ecdsa = BoringEcDsa;
-    let verify_key = assert_ok!(cert_chain.validate(&ecdsa), "Failed to validate the cert chain");
-    let signing_algorithm = verify_key.get_cose_sign_algorithm();
-    let signature = assert_ok!(
-        conn_req.sign(&signing_key_diff, &ecdsa, signing_algorithm),
-        "Failed to sign connection request"
-    );
-    // Create a DICE policy
-    let constraint_spec = get_constraints_spec_for_trusty_vm(TEST_OS_COMPONENT_NAME);
-    let policy = assert_ok!(
-        dice_policy_builder::policy_for_dice_chain(&cert_chain_bytes, constraint_spec),
-        "Failed to building policy for pvm"
+    let CompleteAuthArtifacts { signature, dice_policy, .. } = assert_ok!(
+        prepare_artifacts_for_complete_auth(&cert_chain_bytes, &signing_key_diff, challenge),
+        "Falied to get artifacts for complete_auth."
     );
 
     // Invoke step 2 of phase 1 of the protocol
     let result_complete_auth = rpc_session.completeAuthentication(
         &SignedConnectionRequest { signedConnectionRequest: signature },
-        &DicePolicy {
-            dicePolicy: assert_ok!(policy.to_vec(), "Failed to encode DICE policy for pvm"),
-        },
+        &DicePolicy { dicePolicy: dice_policy },
     );
     let expected_err =
         binder::Status::new_service_specific_error(Error::SIGNATURE_VERIFICATION_FAILED.0, None);
@@ -1159,21 +967,9 @@ fn authmgr_complete_auth_with_invalid_dice_policy() {
         None,
     );
     let challenge = assert_ok!(result_init_auth, "Failed to invoke initAuthentication.");
-    let cert_chain =
-        assert_ok!(CertChain::from_slice(&cert_chain_bytes), "Failed to decode the cert chain");
-    // Build the connection request to be signed
-    let conn_req = ConnectionRequest::new_for_ffa_transport(
-        challenge,
-        TEMP_AUTHMGR_FE_TRANSPORT_ID,
-        TEMP_AUTHMGR_BE_TRANSPORT_ID,
-    );
-    // Sign the connection request with the DICE CDI secrets
-    let ecdsa = BoringEcDsa;
-    let verify_key = assert_ok!(cert_chain.validate(&ecdsa), "Failed to validate the cert chain");
-    let signing_algorithm = verify_key.get_cose_sign_algorithm();
-    let signature = assert_ok!(
-        conn_req.sign(&signing_key, &ecdsa, signing_algorithm),
-        "Failed to sign connection request"
+    let CompleteAuthArtifacts { signature, .. } = assert_ok!(
+        prepare_artifacts_for_complete_auth(&cert_chain_bytes, &signing_key, challenge),
+        "Falied to get artifacts for complete_auth."
     );
 
     // Invoke step 2 of phase 1 of the protocol
@@ -1228,11 +1024,7 @@ fn authmgr_complete_auth_with_non_matching_dice_chain_and_policy() {
     let cert_chain =
         assert_ok!(CertChain::from_slice(&cert_chain_bytes_1), "Failed to decode the cert chain");
     // Build the connection request to be signed
-    let conn_req = ConnectionRequest::new_for_ffa_transport(
-        challenge,
-        TEMP_AUTHMGR_FE_TRANSPORT_ID,
-        TEMP_AUTHMGR_BE_TRANSPORT_ID,
-    );
+    let conn_req = build_conn_req(challenge);
     // Sign the connection request with the DICE CDI secrets
     let ecdsa = BoringEcDsa;
     let verify_key = assert_ok!(cert_chain.validate(&ecdsa), "Failed to validate the cert chain");
@@ -1292,11 +1084,7 @@ fn authmgr_rollback_protection_with_version_upgrade_for_pvm() {
     let cert_chain =
         assert_ok!(CertChain::from_slice(&cert_chain_bytes_1), "Failed to decode the cert chain");
     // Build the connection request to be signed
-    let conn_req = ConnectionRequest::new_for_ffa_transport(
-        challenge,
-        TEMP_AUTHMGR_FE_TRANSPORT_ID,
-        TEMP_AUTHMGR_BE_TRANSPORT_ID,
-    );
+    let conn_req = build_conn_req(challenge);
     // Sign the connection request with the DICE CDI secrets
     let ecdsa = BoringEcDsa;
     let verify_key = assert_ok!(cert_chain.validate(&ecdsa), "Failed to validate the cert chain");
@@ -1349,11 +1137,7 @@ fn authmgr_rollback_protection_with_version_upgrade_for_pvm() {
     let challenge_2: [u8; TOKEN_LENGTH] = assert_ok!(result_init_auth_2);
 
     // Build the connection request to be signed
-    let conn_req_2 = ConnectionRequest::new_for_ffa_transport(
-        challenge_2,
-        TEMP_AUTHMGR_FE_TRANSPORT_ID,
-        TEMP_AUTHMGR_BE_TRANSPORT_ID,
-    );
+    let conn_req_2 = build_conn_req(challenge_2);
     let signature_2 = assert_ok!(
         conn_req_2.sign(&signing_key_2, &ecdsa, signing_algorithm),
         "Failed to sign connection request"
@@ -1394,11 +1178,7 @@ fn authmgr_rollback_protection_with_version_upgrade_for_pvm() {
     let challenge_3: [u8; TOKEN_LENGTH] = assert_ok!(result_init_auth_3);
 
     // Build the connection request to be signed
-    let conn_req_3 = ConnectionRequest::new_for_ffa_transport(
-        challenge_3,
-        TEMP_AUTHMGR_FE_TRANSPORT_ID,
-        TEMP_AUTHMGR_BE_TRANSPORT_ID,
-    );
+    let conn_req_3 = build_conn_req(challenge_3);
     let signature_3 = assert_ok!(
         conn_req_3.sign(&signing_key_1, &ecdsa, signing_algorithm),
         "Failed to sign connection request"
@@ -1452,11 +1232,7 @@ fn authmgr_rollback_protection_with_version_downgrade_for_pvm() {
     let cert_chain =
         assert_ok!(CertChain::from_slice(&cert_chain_bytes_1), "Failed to decode the cert chain");
     // Build the connection request to be signed
-    let conn_req = ConnectionRequest::new_for_ffa_transport(
-        challenge,
-        TEMP_AUTHMGR_FE_TRANSPORT_ID,
-        TEMP_AUTHMGR_BE_TRANSPORT_ID,
-    );
+    let conn_req = build_conn_req(challenge);
     // Sign the connection request with the DICE CDI secrets
     let ecdsa = BoringEcDsa;
     let verify_key = assert_ok!(cert_chain.validate(&ecdsa), "Failed to validate the cert chain");
@@ -1511,11 +1287,7 @@ fn authmgr_rollback_protection_with_version_downgrade_for_pvm() {
     let challenge_2: [u8; TOKEN_LENGTH] = assert_ok!(result_init_auth_2);
 
     // Build the connection request to be signed
-    let conn_req_2 = ConnectionRequest::new_for_ffa_transport(
-        challenge_2,
-        TEMP_AUTHMGR_FE_TRANSPORT_ID,
-        TEMP_AUTHMGR_BE_TRANSPORT_ID,
-    );
+    let conn_req_2 = build_conn_req(challenge_2);
     let cert_chain =
         assert_ok!(CertChain::from_slice(&cert_chain_bytes_2), "Failed to decode the cert chain");
     let verify_key = assert_ok!(cert_chain.validate(&ecdsa), "Failed to validate the cert chain");
@@ -1561,35 +1333,15 @@ fn authmgr_full_protocol_happy_path_with_hwcrypto() {
     );
     let challenge = assert_ok!(result_init_auth, "Failed to invoke initAuthentication.");
 
-    let cert_chain =
-        assert_ok!(CertChain::from_slice(&cert_chain_bytes), "Failed to decode the cert chain");
-    // Build the connection request to be signed
-    let conn_req = ConnectionRequest::new_for_ffa_transport(
-        challenge,
-        TEMP_AUTHMGR_FE_TRANSPORT_ID,
-        TEMP_AUTHMGR_BE_TRANSPORT_ID,
-    );
-    // Sign the connection request with the DICE CDI secrets
-    let ecdsa = BoringEcDsa;
-    let verify_key = assert_ok!(cert_chain.validate(&ecdsa), "Failed to validate the cert chain");
-    let signing_algorithm = verify_key.get_cose_sign_algorithm();
-    let signature = assert_ok!(
-        conn_req.sign(&signing_key, &ecdsa, signing_algorithm),
-        "Failed to sign connection request"
-    );
-    // Create a DICE policy
-    let constraint_spec = get_constraints_spec_for_trusty_vm(TEST_OS_COMPONENT_NAME);
-    let policy = assert_ok!(
-        dice_policy_builder::policy_for_dice_chain(&cert_chain_bytes, constraint_spec),
-        "Failed to building policy for pvm"
+    let CompleteAuthArtifacts { signature, dice_policy, .. } = assert_ok!(
+        prepare_artifacts_for_complete_auth(&cert_chain_bytes, &signing_key, challenge),
+        "Falied to get artifacts for complete_auth."
     );
 
     //  Invoke step 2 of phase 1 of the protocol
     let result_complete_auth = rpc_session.completeAuthentication(
         &SignedConnectionRequest { signedConnectionRequest: signature },
-        &DicePolicy {
-            dicePolicy: assert_ok!(policy.to_vec(), "Failed to encode DICE policy for pvm"),
-        },
+        &DicePolicy { dicePolicy: dice_policy },
     );
     assert_ok!(result_complete_auth);
 
@@ -1597,13 +1349,7 @@ fn authmgr_full_protocol_happy_path_with_hwcrypto() {
     // send a token
     let conn_raw =
         assert_ok!(Handle::connect(&get_authmgr_port_name()), "Failed to setup a raw connection");
-    let mut token = [0u8; TOKEN_LENGTH];
-    let boring_rng = BoringRng;
-    boring_rng.fill_bytes(&mut token);
-    let mut msg = Vec::<u8>::new();
-    msg.push(CMD_RAW);
-    msg.extend_from_slice(&token);
-    let cmd_raw = AuthMgrMessage(msg);
+    let (token, cmd_raw) = get_artifacts_for_pending_client_authorization();
     assert_ok!(conn_raw.send(&cmd_raw));
 
     // Execute phase 2 of the AuthMgr protocol
@@ -1706,7 +1452,7 @@ fn test_authmgr_duplicate_init_auth_attempts_preserve_first_attempt() {
         assert_eq!(result_init_auth_2.err(), Some(expected_err));
     }
 
-    let (signature, dice_policy) = assert_ok!(
+    let CompleteAuthArtifacts { signature, dice_policy, .. } = assert_ok!(
         prepare_artifacts_for_complete_auth(&cert_chain_1, &signing_key, challenge_1),
         "Falied to get artifacts for complete_auth.",
     );
@@ -1746,7 +1492,7 @@ fn test_authmgr_duplicate_auth_attempts_preserve_authenticated_connection() {
     );
     let challenge = assert_ok!(result_init_auth, "Failed to invoke initAuthentication.");
 
-    let (signature, dice_policy) = assert_ok!(
+    let CompleteAuthArtifacts { signature, dice_policy, .. } = assert_ok!(
         prepare_artifacts_for_complete_auth(&cert_chain_bytes, &signing_key, challenge),
         "Falied to get artifacts for complete_auth.",
     );
@@ -1837,7 +1583,7 @@ fn test_authmgr_duplicated_auth_attempts_preserve_pending_authorization() {
     );
     let challenge = assert_ok!(result_init_auth, "Failed to invoke initAuthentication.");
 
-    let (signature, dice_policy) = assert_ok!(
+    let CompleteAuthArtifacts { signature, dice_policy, .. } = assert_ok!(
         prepare_artifacts_for_complete_auth(&cert_chain_bytes, &signing_key, challenge),
         "Falied to get artifacts for complete_auth."
     );
@@ -1928,7 +1674,7 @@ fn test_authmgr_duplicated_auth_attempts_preserve_authorized_client() {
     );
     let challenge = assert_ok!(result_init_auth, "Failed to invoke initAuthentication.");
 
-    let (signature, dice_policy) = assert_ok!(
+    let CompleteAuthArtifacts { signature, dice_policy, .. } = assert_ok!(
         prepare_artifacts_for_complete_auth(&cert_chain_bytes, &signing_key, challenge),
         "Falied to get artifacts for complete_auth."
     );
@@ -2022,22 +1768,18 @@ fn get_authmgr_port_name() -> CString {
 }
 
 // A helper function to get the two artifacts (signature and encoded DICE policy) required for the
-// "complete_authentication" step.
+// "complete_authentication" step, along with the signing algorithm extracted from the signing key.
 fn prepare_artifacts_for_complete_auth(
     cert_chain_bytes: &[u8],
     signing_key: &EcSignKey,
     challenge: Challenge,
-) -> Result<(Vec<u8>, Vec<u8>), TipcError> {
+) -> Result<CompleteAuthArtifacts, TipcError> {
     let cert_chain = CertChain::from_slice(&cert_chain_bytes).map_err(|e| {
         log::error!("Failed to decode the cert chain: {:?}", e);
         TipcError::UnknownError
     })?;
     // Build the connection request to be signed
-    let conn_req = ConnectionRequest::new_for_ffa_transport(
-        challenge,
-        TEMP_AUTHMGR_FE_TRANSPORT_ID,
-        TEMP_AUTHMGR_BE_TRANSPORT_ID,
-    );
+    let conn_req = build_conn_req(challenge);
     // Sign the connection request with the DICE CDI secrets
     let ecdsa = BoringEcDsa;
     let verify_key = cert_chain.validate(&ecdsa).map_err(|e| {
@@ -2056,11 +1798,11 @@ fn prepare_artifacts_for_complete_auth(
             log::error!("Failed to build the policy for pvm: {:?}", e);
             TipcError::UnknownError
         })?;
-    let policy_encoded = policy.to_vec().map_err(|e| {
+    let dice_policy = policy.to_vec().map_err(|e| {
         log::error!("Failed to encode the DICE policy for pvm: {:?}", e);
         TipcError::UnknownError
     })?;
-    Ok((signature, policy_encoded))
+    Ok(CompleteAuthArtifacts { signature, dice_policy, signing_algorithm })
 }
 
 // A helper function to get the two artifacts (token and the message) required to request a pending
@@ -2074,6 +1816,15 @@ fn get_artifacts_for_pending_client_authorization() -> (Token, AuthMgrMessage) {
     msg.extend_from_slice(&token);
     let cmd_raw = AuthMgrMessage(msg);
     (token, cmd_raw)
+}
+
+// A helper function to build the connectin request to be signged
+fn build_conn_req(challenge: Challenge) -> ConnectionRequest {
+    ConnectionRequest::new_for_ffa_transport(
+        challenge,
+        TEMP_AUTHMGR_FE_TRANSPORT_ID,
+        TEMP_AUTHMGR_BE_TRANSPORT_ID,
+    )
 }
 
 // A helper function to create an encoded DICE policy for the client, given the client certificate
