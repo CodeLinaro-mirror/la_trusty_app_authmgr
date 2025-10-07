@@ -118,6 +118,12 @@ Note over Client TA: service_manager::wait_for_interface sets\nup Binder with se
 Note over Client TA: Client uses Binder, now served\n by BinderRpc to MyTrustedHal
 ```
 
+## Configuration Options
+
+### AUTHMGRFE_LAZY_PHASE_1
+Setting this to `true` instructs the AuthMgr-FE TA to defer phase 1 of the AuthMgr protocol until
+it receives its first request for an authorized connection. The default behavior (`false`) is to
+attempt to authenticate the pVM early on TA startup.
 
 ## Insecure Configuration Options
 The following build-time configs can be useful for testing.
@@ -127,6 +133,4 @@ Setting this to `true` instructs the AuthMgr-FE TA to use a hard-coded fake DICE
 directly from user space. It will not attempt to use the DICE handover provided to the trusty
 kernel. This fake DICE handover will also be used to initialize `PvmDice`. This config is only
 allowed if `TEST_BUILD` is also set to `true`.
-
-
 

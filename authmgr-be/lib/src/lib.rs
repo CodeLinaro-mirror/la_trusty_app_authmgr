@@ -17,6 +17,8 @@
 //! Entry point to the AuthMgr BE TA library
 
 mod authorization_service;
+mod dice_policy_matching_service;
+pub mod dice_policy_matching_service_client;
 mod handover_service;
 pub mod server;
 #[cfg(test)]
