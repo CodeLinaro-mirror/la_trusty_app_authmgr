@@ -15,7 +15,7 @@
  */
 
 //! Unit tests for AuthMgr BE
-use crate::{server::{AuthMgrMessage, AUTHMGR_SERVICE_NAME}, get_self_ffa_vm_id};
+use crate::server::{AuthMgrMessage, AUTHMGR_SERVICE_NAME};
 use alloc::vec::Vec;
 use android_hardware_security_see_authmgr::aidl::android::hardware::security::see::authmgr::{
     DiceChainEntry::DiceChainEntry as AidlDiceChainEntry, DiceLeafArtifacts::DiceLeafArtifacts,
@@ -31,7 +31,7 @@ use authgraph_core_test::{
 };
 use authmgr_common::{
     signed_connection_request::{
-        Challenge, ConnectionRequest, AUTHMGR_BE_TRANSPORT_ID,
+        Challenge, ConnectionRequest, AUTHMGR_BE_TRANSPORT_ID, TransportID,
     },
     Token, CMD_RAW, CMD_RPC, TOKEN_LENGTH,
 };
@@ -1854,4 +1854,32 @@ fn create_dice_policy_for_client(client_cert_bytes: &[u8]) -> Result<Vec<u8>, Ti
 fn get_uuid_str_as_bytes(uuid_string: &str) -> Vec<u8> {
     let uuid = peer_id::Uuid::new_from_string(uuid_string).expect("could not convert to an uuid");
     uuid.as_bytes().to_vec()
+}
+
+/// A helper function to retrieve FFA VM ID
+fn get_self_ffa_vm_id() -> TransportID {
+    #[cfg(feature = "authmgr_mock_transport_id")]
+    let self_vm_id = {
+        // Pass in the authmgr-be-test TA's UUID to be used in case of direct connection
+        // (i.e. place-holder trusted-hal mode where the test-TA and the authmgr-be TA are in the
+        // same trusty VM)
+        let uuid_bytes = get_uuid_str_as_bytes("1c966e25-7729-4122-8fb6-ccd2b612430c");
+        let mock_vm_id = uuid_bytes
+            .as_slice()
+            .get(0..2)
+            .expect("cannot retrieve first two bytes from the uuid bytes slice")
+            .try_into()
+            .expect("cannot convert to an array of two bytes");
+        u16::from_ne_bytes(mock_vm_id)
+    };
+
+    #[cfg(not(feature = "authmgr_mock_transport_id"))]
+    let self_vm_id = {
+        let mut iter = peer_id::PeerIdIterator::ffa_vmids();
+        let vm_id = iter.next().expect("kernel did not provide an FF-A ID");
+        assert!(iter.next().is_none(), "kernel provided multiple FF-A IDs");
+        vm_id
+    };
+
+    self_vm_id
 }

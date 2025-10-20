@@ -24,14 +24,5 @@ pub mod dice_policy_matching_service_client;
 mod handover_service;
 pub mod server;
 
-use authmgr_common::signed_connection_request::TransportID;
 pub use handover_service::default_handover_port_config;
 pub use handover_service::HandoverService;
-
-/// A helper function to retrieve FFA VM ID from auxvals
-pub fn get_self_ffa_vm_id() -> TransportID {
-    let mut iter = peer_id::PeerIdIterator::ffa_vmids();
-    let self_id = iter.next().expect("kernel did not provide an FF-A ID");
-    assert!(iter.next().is_none(), "kernel provided multiple FF-A IDs");
-    self_id
-}

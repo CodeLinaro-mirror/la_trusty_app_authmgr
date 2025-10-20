@@ -15,7 +15,6 @@
  */
 
 //! The implementation of the `IAuthMgrAuthorization` AIDL interface.
-use crate::get_self_ffa_vm_id;
 use android_hardware_security_see_authmgr::aidl::android::hardware::security::see::authmgr::{
     DiceLeafArtifacts::DiceLeafArtifacts,
     DicePolicy::DicePolicy,
@@ -288,13 +287,8 @@ impl DeviceInformation {
 
 impl Device for DeviceInformation {
     fn get_self_transport_id(&self) -> Result<TransportID, Error> {
-        let self_id = get_self_ffa_vm_id();
-        assert_eq!(
-            self_id, AUTHMGR_BE_TRANSPORT_ID,
-            "current authmgr protocol only supports a single hardcoded transport id {}",
-            AUTHMGR_BE_TRANSPORT_ID
-        );
-        Ok(self_id)
+        // Current authmgr protocol only supports a single hardcoded transport id
+        Ok(AUTHMGR_BE_TRANSPORT_ID)
     }
 
     fn handover_client_connection(

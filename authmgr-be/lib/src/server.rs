@@ -31,6 +31,8 @@ use tipc::{
     Serializer, TipcError, UnbufferedService, Uuid, VmIdentifier,
 };
 use trusty_std::alloc::TryAllocFrom;
+#[cfg(feature = "authmgr_mock_transport_id")]
+use zerocopy::IntoBytes;
 
 /// Port for the AuthMgr main service
 pub const AUTHMGR_SERVICE_NAME: &str =
@@ -113,12 +115,33 @@ impl UnbufferedService for AuthMgrService {
         handle: &Handle,
         client_identifier: &ClientIdentifier,
     ) -> Result<ConnectResult<Self::Connection>, TipcError> {
+        #[cfg(feature = "authmgr_mock_transport_id")]
+        let vm_id: TransportID = match client_identifier.try_uuid() {
+            Ok(uuid) => {
+                let mock_vm_id_bytes = uuid
+                    .as_bytes()
+                    .get(0..2)
+                    .expect("cannot retrieve first two bytes from the uuid bytes slice")
+                    .try_into()
+                    .expect("cannot convert to an array of two bytes");
+                u16::from_ne_bytes(mock_vm_id_bytes)
+            }
+            Err(e) => {
+                error!(
+                    "Authmgr is in place-holder trusted-hal configuration. Could not retrieve a uuid
+                     from the given client identifier: {:?}, due to: {:?}",
+                    client_identifier, e
+                );
+                return Ok(ConnectResult::CloseConnection);
+            }
+        };
+        #[cfg(not(feature = "authmgr_mock_transport_id"))]
         let vm_id = match client_identifier.try_ffa_vm_id() {
             Ok(vm_id) => vm_id,
             Err(e) => {
                 error!(
-                    "could not retrieve ffa vm-id from the given client identifier: {:?},
-                 due to: {:?}",
+                    "AuthMgr is in VM2TZ configuration. Could not retrieve a ffa vm-id from the
+                     given client identifier: {:?}, due to: {:?}",
                     client_identifier, e
                 );
                 return Ok(ConnectResult::CloseConnection);
