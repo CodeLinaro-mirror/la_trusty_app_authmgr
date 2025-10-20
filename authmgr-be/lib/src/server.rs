@@ -106,11 +106,19 @@ impl UnbufferedService for AuthMgrService {
         handle: &Handle,
         peer: &Uuid,
     ) -> Result<ConnectResult<Self::Connection>, TipcError> {
-        debug!("Accepted AuthMgr BE connection from uuid: {:?}, handle: {:?}", peer, handle);
-        Ok(ConnectResult::Accept(AuthMgrConnection {
-            uuid: peer.clone(),
-            pending_to_be_routed: Arc::new(Mutex::new(true)),
-        }))
+        debug!("Accepted AuthMgr BE connection from uuid: {peer:?}, handle: {handle:?}");
+        // TODO: 411457820 - when on_message() is changed to use a non-blocking recv(), then this
+        // connection needs to be added to the handle_set before on_message is called.
+        let connection =
+            AuthMgrConnection { uuid: *peer, pending_to_be_routed: Arc::new(Mutex::new(true)) };
+        match self.on_message(&connection, handle, &mut []) {
+            Ok(MessageResult::MaintainConnection) => Ok(ConnectResult::Accept(connection)),
+            Ok(MessageResult::CloseConnection) => Ok(ConnectResult::CloseConnection),
+            Err(e) => {
+                error!("Could not handle message, closing connection: {e:?}");
+                Err(TipcError::ChannelClosed)
+            }
+        }
     }
 
     fn on_message(
@@ -128,6 +136,9 @@ impl UnbufferedService for AuthMgrService {
         );
         if *connection_pending_to_be_routed {
             let mut temp_buffer = [0u8; MAX_MSG_SIZE];
+            // TODO: 449766545 - switch to non-blocking recv(), once it is supported. If a message
+            // is not received, go back to the handle_set by returning
+            // `MessageResult::MaintainConnection`.
             let msg: AuthMgrMessage = handle.recv(&mut temp_buffer)?;
             if msg.0.is_empty() {
                 error!("Expected a command byte, got an empty payload.");
@@ -146,7 +157,7 @@ impl UnbufferedService for AuthMgrService {
                     }
                     let token: [u8; TOKEN_LENGTH] =
                         (msg.0[1..TOKEN_LENGTH + 1]).try_into().map_err(|e| {
-                            error!("Failed to read the token: {:?}", e);
+                            error!("Failed to read the token: {e:?}");
                             TipcError::InvalidData
                         })?;
                     let client_connection = RawConnectionInformation::new(
@@ -159,7 +170,7 @@ impl UnbufferedService for AuthMgrService {
                         .authmgr_core
                         .init_connection_for_client(Box::new(client_connection), token)
                         .map_err(|e| {
-                            error!("Failed to call init_connection_for_client: {:?}", e);
+                            error!("Failed to call init_connection_for_client: {e:?}");
                             TipcError::UnknownError
                         })?;
                     *connection_pending_to_be_routed = false;
@@ -178,7 +189,7 @@ impl UnbufferedService for AuthMgrService {
                         .authorization_rpc_service
                         .on_connect(&authmgr_service_port_cfg, handle, &connection.uuid)
                         .inspect_err(|e| {
-                            log::debug!("error on_connection {:?}", e);
+                            log::debug!("error on_connection {e:?}");
                         })? {
                         ConnectResult::Accept(conn) => conn,
                         ConnectResult::CloseConnection => {
@@ -314,7 +325,7 @@ impl UnbufferedService for AuthMgrServices {
 pub fn main_loop() -> Result<(), TipcError> {
     let handle_set_wrapper = Arc::new(HandleSetWrapper::<AuthMgrServices>::new()?);
     let global_state = AuthMgrGlobalState::new().map_err(|e| {
-        error!("Could not create AuthMgr global state due to: {:?}", e);
+        error!("Could not create AuthMgr global state due to: {e:?}");
         TipcError::UnknownError
     })?;
     let global_state = Arc::new(Mutex::new(global_state));
@@ -359,10 +370,7 @@ pub fn main_loop() -> Result<(), TipcError> {
 /// A util function to get an instance of `PortCfg`, given the service name
 pub fn get_port_cfg_for_service(service_name: &str) -> Result<PortCfg, TipcError> {
     let port_cstr = service_name_to_trusty_c_port(service_name).map_err(|e| {
-        error!(
-            "Could not retrieve the port name for the service: {} due to: {:?}",
-            service_name, e
-        );
+        error!("Could not retrieve the port name for the service: {service_name} due to: {e:?}");
         TipcError::UnknownError
     })?;
     Ok(PortCfg::new_raw(port_cstr))

@@ -31,11 +31,13 @@ use authmgr_common::CryptoTraitImpl;
 use authmgr_common_util::get_constraints_spec_for_trusty_vm;
 use tipc::Handle;
 use std::os::fd::{FromRawFd, OwnedFd, IntoRawFd};
-use pvmdice::PvmDice;
+use crate::error::AuthMgrFeTrustyError;
+use crate::sys::{TRUSTY_AT_INSTANCE_ID_PTR, TRUSTY_AT_INSTANCE_ID_SIZE};
+use coset::CborSerializable;
 use dice_policy_builder::policy_for_dice_chain;
 use diced_open_dice::DiceArtifacts;
-use coset::CborSerializable;
-use crate::error::AuthMgrFeTrustyError;
+use peer_id::PeerIdIterator;
+use pvmdice::PvmDice;
 
 pub const AUTHMGR_BE_SERVICE_NAME: &str =
     "android.hardware.security.see.authmgr.IAuthMgrAuthorization/default";
@@ -43,12 +45,48 @@ pub const AUTHMGR_BE_SERVICE_NAME: &str =
 pub struct AuthMgrFeDevice;
 
 impl Device for AuthMgrFeDevice {
+    type Connection = TrustyConnectionToAuthorize;
     fn get_transport_id_info(&self) -> Result<TransportIdInfo, authmgr_fe_core::error::Error> {
-        // TODO: b/392905377 - Retrieve real frontend and backend transport ids
+        let mut iter = PeerIdIterator::ffa_vmids();
+        let _fe_id = iter.next().expect("kernel did not provide an FF-A ID");
+        assert!(iter.next().is_none(), "kernel provided multiple FF-A IDs");
+
+        // TODO: b/392905377 - Retrieve real backend transport ids
         Ok(TransportIdInfo::FFATransportId {
             fe_id: TEMP_AUTHMGR_FE_TRANSPORT_ID,
             be_id: TEMP_AUTHMGR_BE_TRANSPORT_ID,
         })
+    }
+
+    fn get_out_of_band_identifier(&self) -> Option<[u8; 64]> {
+        // SAFETY: This is a pure libc call that takes and returns an integer
+        let sz = unsafe { libc::getauxval(TRUSTY_AT_INSTANCE_ID_SIZE.into()) };
+        log::info!("authmgr instance ID size {sz}");
+        // We could also check errno here, but there is
+        // only one error code returned here (ENOENT) per
+        // the man page, and the function always returns
+        // 0 in that case so the check would be redundant.
+        if sz == 0 {
+            // The kernel did not provide us an instance ID
+            return None;
+        } else if sz != 64 {
+            panic!("unexpected instance ID size {sz}");
+        }
+
+        // SAFETY: This is a pure libc call that takes and returns an integer
+        let ptr = unsafe { libc::getauxval(TRUSTY_AT_INSTANCE_ID_PTR.into()) };
+        assert_ne!(ptr, 0);
+
+        let ptr = ptr as usize as *const [u8; 64];
+        // SAFETY: If we got a non-zero size from the first call,
+        // the kernel should also return a valid non-NULL pointer
+        // (which we also assert on). The data is an array of bytes,
+        // so there are no alignment requirements.
+        unsafe { Some(*ptr) }
+    }
+
+    fn new_connection_to_authorize(&self) -> Result<Self::Connection, Error> {
+        TrustyConnectionToAuthorize::new()
     }
 }
 
@@ -92,8 +130,8 @@ impl ConnectionToAuthorize for TrustyConnectionToAuthorize {
 
 /// Initialize and return a new AuthmgrFe instance that can be used to authenticate
 /// this pVM and authorize client services.
-pub fn get_authmgr_fe() -> Result<AuthMgrFe, Error> {
-    let device = Box::new(AuthMgrFeDevice);
+pub fn get_authmgr_fe() -> Result<AuthMgrFe<AuthMgrFeDevice>, Error> {
+    let device = AuthMgrFeDevice;
 
     let authmgr_be: binder::Strong<dyn IAuthMgrAuthorization> =
         wait_for_interface(AUTHMGR_BE_SERVICE_NAME)?;
@@ -109,7 +147,7 @@ pub fn get_authmgr_fe() -> Result<AuthMgrFe, Error> {
 /// Panicking is acceptable because we're initializing state for the core object in the AuthMgr-FE
 /// TA. The TA will exit on failure anyways.
 pub fn authenticate_pvm(
-    authmgr: &mut AuthMgrFe,
+    authmgr: &mut AuthMgrFe<AuthMgrFeDevice>,
     pvmdice: &PvmDice,
 ) -> Result<(), AuthMgrFeTrustyError> {
     let dice_chain_cbor = pvmdice.bcc().ok_or(AuthMgrFeTrustyError::UnknownError(

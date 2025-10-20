@@ -32,12 +32,12 @@ use tipc::{TipcError};
 pub fn get_dice_policy_matching_service(
 ) -> Result<binder::Strong<dyn IAuthMgrDICEPolicyMatching>, TipcError> {
     let port_cstr = service_name_to_trusty_c_port(AUTHMGR_POLICY_SERVICE_NAME).map_err(|e| {
-        error!("Could not retrieve the port name for the policy service due to: {:?}", e);
+        error!("Could not retrieve the port name for the policy service due to: {e:?}");
         TipcError::UnknownError
     })?;
     let service: binder::Strong<dyn IAuthMgrDICEPolicyMatching> =
         RpcSession::new().setup_trusty_client(&port_cstr).map_err(|e| {
-            error!("Failed to setup client for the authmgr policy matching service: {:?}", e);
+            error!("Failed to setup client for the authmgr policy matching service: {e:?}");
             TipcError::UnknownError
         })?;
     Ok(service)
