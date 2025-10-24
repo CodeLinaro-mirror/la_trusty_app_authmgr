@@ -26,14 +26,16 @@ MODULE_CRATE_NAME := authmgr_fe
 MODULE_LIBRARY_DEPS += \
 	$(call FIND_CRATE,ciborium) \
 	$(call FIND_CRATE,coset) \
+	$(call FIND_CRATE,libc) \
 	$(call FIND_CRATE,log) \
 	frameworks/native/libs/binder/trusty/rust \
 	frameworks/native/libs/binder/trusty/rust/rpcbinder \
 	packages/modules/Virtualization/libs/dice/open_dice \
+	trusty/kernel/lib/shared/peer_id \
 	trusty/user/app/sample/hwcryptohal/aidl/rust  \
-	trusty/user/app/sample/rust-hello-world-trusted-hal/aidl \
 	trusty/user/base/interface/authmgr/rust \
 	trusty/user/base/interface/binder_accessor \
+	trusty/user/base/interface/secure_storage/rust  \
 	trusty/user/base/lib/authgraph-rust/boringssl \
 	trusty/user/base/lib/authgraph-rust/tests \
 	trusty/user/base/lib/authmgr-common-rust \
@@ -47,11 +49,23 @@ MODULE_LIBRARY_DEPS += \
 	trusty/user/base/lib/trusty-std \
 	trusty/user/base/lib/vmm_obj/rust \
 
+MODULE_BINDGEN_ALLOW_VARS := \
+	TRUSTY_AT_INSTANCE_ID_PTR \
+	TRUSTY_AT_INSTANCE_ID_SIZE \
 
-ifeq (true,$(call TOBOOL,$(AUTHMGRFE_MODE_INSECURE)))
+MODULE_BINDGEN_SRC_HEADER := $(LOCAL_DIR)/bindings.h
+
+ifeq (true,$(call TOBOOL,$(AUTHMGRFE_ACCESSOR_STORAGE)))
 
 MODULE_RUSTFLAGS += \
-	--cfg 'feature="authmgrfe_mode_insecure"' \
+	--cfg 'feature="authmgrfe_accessor_storage"' \
+
+endif
+
+ifeq (true,$(call TOBOOL,$(AUTHMGRFE_ACCESSOR_HWCRYPTO)))
+
+MODULE_RUSTFLAGS += \
+	--cfg 'feature="authmgrfe_accessor_hwcrypto"' \
 
 endif
 
