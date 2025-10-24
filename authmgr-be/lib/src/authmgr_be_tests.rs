@@ -48,6 +48,7 @@ use std::os::fd::IntoRawFd;
 use test::assert_ok;
 use tipc::{Deserialize, Handle, Serialize, Serializer, TipcError};
 use trusty_std::alloc::TryAllocFrom;
+use zerocopy::IntoBytes;
 
 // Note: Test vms are created as persistent VMs and they are deleted upon reboot of AuthMgr-BE
 // (with trusty-locked-status = true). Therefore, we need to use a different instance hash
@@ -58,6 +59,9 @@ use trusty_std::alloc::TryAllocFrom;
 
 const HWCRYPTO_TRUSTED_SERVICE_NAME: &str =
     "android.hardware.security.see.hwcrypto.IHwCryptoKey/default";
+
+// A sample UUID to represent a client TA in a VM
+const SAMPLE_UUID: &str = "c0b68b1d-2dce-42ea-8398-ccc4b614b43c";
 
 // Encapsulates the artifacts supplied by a helper function for completeAuthentication step.
 struct CompleteAuthArtifacts {
@@ -1363,7 +1367,7 @@ fn authmgr_full_protocol_happy_path_with_hwcrypto() {
         "Failed to create policy for leaf cert"
     );
     let result_client_authz = rpc_session.authorizeAndConnectClientToTrustedService(
-        &[],
+        &get_uuid_str_as_bytes(SAMPLE_UUID),
         HWCRYPTO_TRUSTED_SERVICE_NAME,
         &token,
         &DiceLeafArtifacts {
@@ -1543,7 +1547,7 @@ fn test_authmgr_duplicate_auth_attempts_preserve_authenticated_connection() {
         "Failed to create DICE policy for the client."
     );
     let result_client_authz = rpc_session.authorizeAndConnectClientToTrustedService(
-        &[],
+        &get_uuid_str_as_bytes(SAMPLE_UUID),
         HWCRYPTO_TRUSTED_SERVICE_NAME,
         &token,
         &DiceLeafArtifacts {
@@ -1634,7 +1638,7 @@ fn test_authmgr_duplicated_auth_attempts_preserve_pending_authorization() {
         "Failed to create DICE policy for the client."
     );
     let result_client_authz = rpc_session.authorizeAndConnectClientToTrustedService(
-        &[],
+        &get_uuid_str_as_bytes(SAMPLE_UUID),
         HWCRYPTO_TRUSTED_SERVICE_NAME,
         &token,
         &DiceLeafArtifacts {
@@ -1701,7 +1705,7 @@ fn test_authmgr_duplicated_auth_attempts_preserve_authorized_client() {
         "Failed to create DICE policy for the client."
     );
     let result_client_authz = rpc_session.authorizeAndConnectClientToTrustedService(
-        &[],
+        &get_uuid_str_as_bytes(SAMPLE_UUID),
         HWCRYPTO_TRUSTED_SERVICE_NAME,
         &token,
         &DiceLeafArtifacts {
@@ -1844,4 +1848,10 @@ fn create_dice_policy_for_client(client_cert_bytes: &[u8]) -> Result<Vec<u8>, Ti
         TipcError::UnknownError
     })?;
     Ok(client_policy_encoded)
+}
+
+// A helper function get a given UUID string as bytes
+fn get_uuid_str_as_bytes(uuid_string: &str) -> Vec<u8> {
+    let uuid = peer_id::Uuid::new_from_string(uuid_string).expect("could not convert to an uuid");
+    uuid.as_bytes().to_vec()
 }

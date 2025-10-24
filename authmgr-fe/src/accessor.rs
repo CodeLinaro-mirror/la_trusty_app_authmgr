@@ -14,7 +14,9 @@
  * limitations under the License.
  */
 
-use crate::authorization::{authenticate_pvm, TrustyConnectionToAuthorize};
+use crate::authorization::authenticate_pvm;
+use crate::authorization::AuthMgrFeDevice;
+use crate::authorization::TrustyConnectionToAuthorize;
 use alloc::sync::Arc;
 use authgraph_core::key::DiceChainEntry;
 use authmgr_common_util::get_constraint_spec_for_static_trusty_ta;
@@ -56,7 +58,7 @@ macro_rules! ok_or_eaccess {
 #[derive(Clone)]
 pub enum SecurityConfig {
     // The accessor will resolve connections using the AuthMgr protocol.
-    Secure { authmgr: Arc<Mutex<AuthMgrFe>>, pvmdice: Arc<Mutex<PvmDice>> },
+    Secure { authmgr: Arc<Mutex<AuthMgrFe<AuthMgrFeDevice>>>, pvmdice: Arc<Mutex<PvmDice>> },
     // The accessor will not perform any authentication or authorization,
     // but simply establish a connection to the target port.
     Insecure { target_port: CString },
@@ -80,23 +82,16 @@ impl AuthMgrAccessor {
 
     fn add_secure_connection(
         &self,
-        authmgr: Arc<Mutex<AuthMgrFe>>,
+        authmgr: Arc<Mutex<AuthMgrFe<AuthMgrFeDevice>>>,
         pvmdice: Arc<Mutex<PvmDice>>,
     ) -> Result<ParcelFileDescriptor, Status> {
-        let connection_to_authorize = TrustyConnectionToAuthorize::new().map_err(|_| {
-            binder::Status::new_service_specific_error_str(
-                ERROR_FAILED_TO_CREATE_SOCKET,
-                Some("AuthMgrAccessor failed to set up TrustyConnectionToAuthorize"),
-            )
-        })?;
-
         let dice_cbor = ok_or_eaccess!(
             pvmdice.lock().unwrap().derive_dice_cert_for_ta(self.uuid.clone()),
             "Failed to derive TA DICE cert"
         )?;
 
-        match &self.try_authorize_connection(&authmgr, &connection_to_authorize, &dice_cbor) {
-            Ok(_) => (),
+        let authorized_connection = match self.try_authorize_connection(&authmgr, &dice_cbor) {
+            Ok(conn) => conn,
             Err(AuthMgrFeCoreError::AuthMgrFeNotAuthenticated) => {
                 log::info!(
                     "Not authenticated but attempting to authorize a new connection. \
@@ -111,22 +106,22 @@ impl AuthMgrAccessor {
                     "pVM auth failed"
                 )?;
                 ok_or_eaccess!(
-                    self.try_authorize_connection(&authmgr, &connection_to_authorize, &dice_cbor),
+                    self.try_authorize_connection(&authmgr, &dice_cbor),
                     "Authorization failed"
                 )?
             }
-            Err(e) => ok_or_eaccess!(Err(e), "Authorization failed")?,
+            Err(e) => {
+                return ok_or_eaccess!(Err(e), "Authorization failed")?;
+            }
         };
-
-        Ok(ParcelFileDescriptor::new(connection_to_authorize))
+        Ok(ParcelFileDescriptor::new(authorized_connection))
     }
 
     fn try_authorize_connection(
         &self,
-        authmgr: &Arc<Mutex<AuthMgrFe>>,
-        connection_to_authorize: &TrustyConnectionToAuthorize,
+        authmgr: &Arc<Mutex<AuthMgrFe<AuthMgrFeDevice>>>,
         dice_cbor: &[u8],
-    ) -> Result<(), AuthMgrFeCoreError> {
+    ) -> Result<TrustyConnectionToAuthorize, AuthMgrFeCoreError> {
         let dice_leaf = DiceChainEntry::from_slice(&dice_cbor)?;
         let constraint_spec = get_constraint_spec_for_static_trusty_ta();
         let leaf_policy = policy_for_dice_node(&dice_leaf, constraint_spec)?;
@@ -143,13 +138,7 @@ impl AuthMgrAccessor {
         authmgr
             .lock()
             .unwrap()
-            .authorize_connection(
-                connection_to_authorize,
-                client_id_bytes,
-                self.service_name,
-                dice_leaf,
-                leaf_policy_cbor,
-            )
+            .authorize_connection(client_id_bytes, self.service_name, dice_leaf, leaf_policy_cbor)
             .inspect(|_| {
                 log::info!(
                     "Successfully authorized connection to {} for {client_id:?}",
