@@ -31,13 +31,13 @@ use authmgr_common::CryptoTraitImpl;
 use authmgr_common_util::get_constraints_spec_for_trusty_vm;
 use tipc::Handle;
 use std::os::fd::{FromRawFd, OwnedFd, IntoRawFd};
-use peer_id::PeerIdIterator;
-use pvmdice::PvmDice;
-use dice_policy_builder::policy_for_dice_chain;
-use diced_open_dice::DiceArtifacts;
-use coset::CborSerializable;
 use crate::error::AuthMgrFeTrustyError;
 use crate::sys::{TRUSTY_AT_INSTANCE_ID_PTR, TRUSTY_AT_INSTANCE_ID_SIZE};
+use coset::CborSerializable;
+use dice_policy_builder::policy_for_dice_chain;
+use diced_open_dice::DiceArtifacts;
+use peer_id::PeerIdIterator;
+use pvmdice::PvmDice;
 
 pub const AUTHMGR_BE_SERVICE_NAME: &str =
     "android.hardware.security.see.authmgr.IAuthMgrAuthorization/default";
@@ -45,6 +45,7 @@ pub const AUTHMGR_BE_SERVICE_NAME: &str =
 pub struct AuthMgrFeDevice;
 
 impl Device for AuthMgrFeDevice {
+    type Connection = TrustyConnectionToAuthorize;
     fn get_transport_id_info(&self) -> Result<TransportIdInfo, authmgr_fe_core::error::Error> {
         let mut iter = PeerIdIterator::ffa_vmids();
         let _fe_id = iter.next().expect("kernel did not provide an FF-A ID");
@@ -82,6 +83,10 @@ impl Device for AuthMgrFeDevice {
         // (which we also assert on). The data is an array of bytes,
         // so there are no alignment requirements.
         unsafe { Some(*ptr) }
+    }
+
+    fn new_connection_to_authorize(&self) -> Result<Self::Connection, Error> {
+        TrustyConnectionToAuthorize::new()
     }
 }
 
@@ -125,8 +130,8 @@ impl ConnectionToAuthorize for TrustyConnectionToAuthorize {
 
 /// Initialize and return a new AuthmgrFe instance that can be used to authenticate
 /// this pVM and authorize client services.
-pub fn get_authmgr_fe() -> Result<AuthMgrFe, Error> {
-    let device = Box::new(AuthMgrFeDevice);
+pub fn get_authmgr_fe() -> Result<AuthMgrFe<AuthMgrFeDevice>, Error> {
+    let device = AuthMgrFeDevice;
 
     let authmgr_be: binder::Strong<dyn IAuthMgrAuthorization> =
         wait_for_interface(AUTHMGR_BE_SERVICE_NAME)?;
@@ -142,7 +147,7 @@ pub fn get_authmgr_fe() -> Result<AuthMgrFe, Error> {
 /// Panicking is acceptable because we're initializing state for the core object in the AuthMgr-FE
 /// TA. The TA will exit on failure anyways.
 pub fn authenticate_pvm(
-    authmgr: &mut AuthMgrFe,
+    authmgr: &mut AuthMgrFe<AuthMgrFeDevice>,
     pvmdice: &PvmDice,
 ) -> Result<(), AuthMgrFeTrustyError> {
     let dice_chain_cbor = pvmdice.bcc().ok_or(AuthMgrFeTrustyError::UnknownError(
