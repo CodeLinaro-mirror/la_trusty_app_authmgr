@@ -15,6 +15,7 @@
  */
 
 //! The implementation of the `IAuthMgrAuthorization` AIDL interface.
+#![allow(dead_code)]
 use android_hardware_security_see_authmgr::aidl::android::hardware::security::see::authmgr::{
     DiceLeafArtifacts::DiceLeafArtifacts,
     DicePolicy::DicePolicy,
@@ -31,25 +32,24 @@ use authmgr_be::{
     error::{Error, ErrorCode},
     traits::{Device, PersistentStorage, RawConnection, RpcConnection, Storage, WriteMode},
 };
+use authmgr_be_storage_impl::{ISecureStorage, SecureStorage, DEFAULT_SECURE_STORAGE_SERVICE_NAME};
 use authmgr_common::{
-    signed_connection_request::{
-        Challenge, TransportID, TEMP_AUTHMGR_BE_TRANSPORT_ID, TEMP_AUTHMGR_FE_TRANSPORT_ID,
-    },
+    signed_connection_request::{Challenge, TransportID, AUTHMGR_BE_TRANSPORT_ID},
     Token,
 };
 use authmgr_handover_aidl::aidl::android::trusty::handover::ITrustedServicesHandover::ITrustedServicesHandover;
 use binder::ParcelFileDescriptor;
 use binder::SpIBinder;
 use binder::Strong;
-use log::{error, info, warn};
+use log::{debug, error, info, warn};
 use rpcbinder::{FileDescriptorTransportMode, RpcSession};
-use service_manager::{service_name_to_trusty_c_port, HANDOVER_SERVICE_PREFIX};
+use service_manager::{service_name_to_trusty_c_port, wait_for_interface, HANDOVER_SERVICE_PREFIX};
 use std::os::fd::FromRawFd;
 use std::os::fd::OwnedFd;
 use std::sync::Arc;
 use std::sync::Mutex;
 use storage::{OpenMode, Port, SecureFile, Session};
-use tipc::Handle;
+use tipc::{ClientIdentifier, Handle};
 
 /// Represents a per-session RPC binder object which implements the `IAuthMgrAuthorization`
 /// interface. This encapsulates the connection information as well as the global state of the
@@ -68,12 +68,25 @@ pub struct AuthMgrAuthorizationRPCService {
 impl binder::Interface for AuthMgrAuthorizationRPCService {}
 
 impl AuthMgrAuthorizationRPCService {
-    // TODO: b/392905377. Expect transport id (i.e. VM-ID) to be passed into this method
     pub fn new_authorization_session(
+        client_id: ClientIdentifier,
         global_state: Arc<Mutex<AuthMgrGlobalState>>,
     ) -> Option<SpIBinder> {
+        let vm_id = match client_id.try_ffa_vm_id() {
+            Ok(vm_id) => vm_id,
+            Err(e) => {
+                error!(
+                    "could not retrieve ffa vm-id from the given client identifier: {:?},
+                 due to: {:?}",
+                    client_id, e
+                );
+                return None;
+            }
+        };
+        debug!("Accepted AuthMgr BE RPC connection from vm_id: {vm_id:?}.");
+
         let connection_information =
-            RpcConnectionInformation::new(TEMP_AUTHMGR_FE_TRANSPORT_ID, ConnectionAuthState::None);
+            RpcConnectionInformation::new(vm_id, ConnectionAuthState::None);
         let authmgr_authorization = AuthMgrAuthorizationRPCService {
             global_state,
             connection_information: Arc::new(Mutex::new(connection_information)),
@@ -201,7 +214,7 @@ impl AuthMgrGlobalState {
             authmgr_be_impl::crypto_trait_impls(),
             Box::new(DeviceInformation::new()?),
             // TODO b/404865387: Deletion of the test vms is yet to be implemented.
-            Box::new(TrustyPersistentStorage::new()?),
+            Box::new(SecureStorage::new(&get_secure_storage_binder()?)?),
             memory_limits,
         )?;
 
@@ -276,8 +289,8 @@ impl DeviceInformation {
 
 impl Device for DeviceInformation {
     fn get_self_transport_id(&self) -> Result<TransportID, Error> {
-        // TODO: b/392905377. This is temporary, until we can integrate the transport ID from FFA.
-        Ok(TEMP_AUTHMGR_BE_TRANSPORT_ID)
+        // Current authmgr protocol only supports a single hardcoded transport id
+        Ok(AUTHMGR_BE_TRANSPORT_ID)
     }
 
     fn handover_client_connection(
@@ -329,6 +342,12 @@ impl Device for DeviceInformation {
         // TODO: b/400116782. Check the system state and return true if the device is in factory
         Ok(true)
     }
+}
+
+fn get_secure_storage_binder() -> Result<Strong<dyn ISecureStorage>, Error> {
+    let storage_binder = wait_for_interface(DEFAULT_SECURE_STORAGE_SERVICE_NAME)
+        .map_err(|e| am_err!(InternalError, "error in obtaining the storage binder: {:?}", e))?;
+    Ok(storage_binder)
 }
 
 struct TrustyPersistentStorage {
