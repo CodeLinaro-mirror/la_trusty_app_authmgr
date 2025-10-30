@@ -182,7 +182,7 @@ pub fn init_and_start_loop() -> Result<(), AuthMgrFeTrustyError> {
 }
 
 #[cfg(test)]
-mod tests {
+mod authgmgr_fe_tests {
     use super::*;
     use binder::IBinder;
     use service_manager::*;
