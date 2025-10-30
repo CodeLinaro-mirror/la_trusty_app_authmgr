@@ -25,8 +25,8 @@ use authmgr_fe_core::authorization::AuthMgrFe;
 use android_hardware_security_see_authmgr::aidl::android::hardware::security::see::authmgr::IAuthMgrAuthorization::IAuthMgrAuthorization;
 use service_manager::{wait_for_interface, service_name_to_trusty_c_port};
 use alloc::boxed::Box;
-use authmgr_common::signed_connection_request::TransportIdInfo;
-use authmgr_common::signed_connection_request::{TEMP_AUTHMGR_FE_TRANSPORT_ID, TEMP_AUTHMGR_BE_TRANSPORT_ID};
+use authmgr_common::signed_connection_request::{TransportID, TransportIdInfo};
+use authmgr_common::signed_connection_request::AUTHMGR_BE_TRANSPORT_ID;
 use authmgr_common::CryptoTraitImpl;
 use authmgr_common_util::get_constraints_spec_for_trusty_vm;
 use tipc::Handle;
@@ -36,8 +36,11 @@ use crate::sys::{TRUSTY_AT_INSTANCE_ID_PTR, TRUSTY_AT_INSTANCE_ID_SIZE};
 use coset::CborSerializable;
 use dice_policy_builder::policy_for_dice_chain;
 use diced_open_dice::DiceArtifacts;
+#[cfg(not(feature = "authmgr_mock_transport_id"))]
 use peer_id::PeerIdIterator;
 use pvmdice::PvmDice;
+#[cfg(feature = "authmgr_mock_transport_id")]
+use zerocopy::IntoBytes;
 
 pub const AUTHMGR_BE_SERVICE_NAME: &str =
     "android.hardware.security.see.authmgr.IAuthMgrAuthorization/default";
@@ -47,15 +50,29 @@ pub struct AuthMgrFeDevice;
 impl Device for AuthMgrFeDevice {
     type Connection = TrustyConnectionToAuthorize;
     fn get_transport_id_info(&self) -> Result<TransportIdInfo, authmgr_fe_core::error::Error> {
-        let mut iter = PeerIdIterator::ffa_vmids();
-        let _fe_id = iter.next().expect("kernel did not provide an FF-A ID");
-        assert!(iter.next().is_none(), "kernel provided multiple FF-A IDs");
-
-        // TODO: b/392905377 - Retrieve real backend transport ids
-        Ok(TransportIdInfo::FFATransportId {
-            fe_id: TEMP_AUTHMGR_FE_TRANSPORT_ID,
-            be_id: TEMP_AUTHMGR_BE_TRANSPORT_ID,
-        })
+        #[cfg(feature = "authmgr_mock_transport_id")]
+        let fe_id: TransportID = {
+            // Use the authmgr-fe TA's UUID to be used in case of direct connection
+            // (i.e. place-holder trusted-hal mode where the test-TA and the authmgr-be TA are in
+            // the same trusty VM)
+            let uuid = peer_id::Uuid::new_from_string("2b5d904d-a589-44db-9f0d-72de76729736")
+                .expect("could not convert to an uuid");
+            let uuid = uuid
+                .as_bytes()
+                .get(0..2)
+                .expect("cannot retrieve first two bytes from the uuid bytes slice")
+                .try_into()
+                .expect("cannot convert to an array of two bytes");
+            u16::from_ne_bytes(uuid)
+        };
+        #[cfg(not(feature = "authmgr_mock_transport_id"))]
+        let fe_id: TransportID = {
+            let mut iter = PeerIdIterator::ffa_vmids();
+            let fe_id = iter.next().expect("kernel did not provide an FF-A ID");
+            assert!(iter.next().is_none(), "kernel provided multiple FF-A IDs");
+            fe_id
+        };
+        Ok(TransportIdInfo::FFATransportId { fe_id, be_id: AUTHMGR_BE_TRANSPORT_ID })
     }
 
     fn get_out_of_band_identifier(&self) -> Option<[u8; 64]> {
