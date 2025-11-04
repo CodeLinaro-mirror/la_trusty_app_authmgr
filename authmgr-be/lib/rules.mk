@@ -38,6 +38,7 @@ MODULE_LIBRARY_DEPS += \
 	trusty/user/base/lib/authgraph-rust/tests \
 	trusty/user/base/lib/authmgr-be-rust \
 	trusty/user/base/lib/authmgr-be-impl-rust \
+	trusty/user/base/lib/authmgr-be-storage-impl-rust \
 	trusty/user/base/lib/authmgr-common-rust \
 	trusty/user/base/lib/authmgr-common-util-rust \
 	trusty/user/base/lib/storage/rust \
