@@ -15,6 +15,7 @@
  */
 
 //! The implementation of the `IAuthMgrAuthorization` AIDL interface.
+#![allow(dead_code)]
 use android_hardware_security_see_authmgr::aidl::android::hardware::security::see::authmgr::{
     DiceLeafArtifacts::DiceLeafArtifacts,
     DicePolicy::DicePolicy,
@@ -31,6 +32,7 @@ use authmgr_be::{
     error::{Error, ErrorCode},
     traits::{Device, PersistentStorage, RawConnection, RpcConnection, Storage, WriteMode},
 };
+use authmgr_be_storage_impl::{ISecureStorage, SecureStorage, DEFAULT_SECURE_STORAGE_SERVICE_NAME};
 use authmgr_common::{
     signed_connection_request::{Challenge, TransportID, AUTHMGR_BE_TRANSPORT_ID},
     Token,
@@ -41,7 +43,7 @@ use binder::SpIBinder;
 use binder::Strong;
 use log::{debug, error, info, warn};
 use rpcbinder::{FileDescriptorTransportMode, RpcSession};
-use service_manager::{service_name_to_trusty_c_port, HANDOVER_SERVICE_PREFIX};
+use service_manager::{service_name_to_trusty_c_port, wait_for_interface, HANDOVER_SERVICE_PREFIX};
 use std::os::fd::FromRawFd;
 use std::os::fd::OwnedFd;
 use std::sync::Arc;
@@ -212,7 +214,7 @@ impl AuthMgrGlobalState {
             authmgr_be_impl::crypto_trait_impls(),
             Box::new(DeviceInformation::new()?),
             // TODO b/404865387: Deletion of the test vms is yet to be implemented.
-            Box::new(TrustyPersistentStorage::new()?),
+            Box::new(SecureStorage::new(&get_secure_storage_binder()?)?),
             memory_limits,
         )?;
 
@@ -340,6 +342,12 @@ impl Device for DeviceInformation {
         // TODO: b/400116782. Check the system state and return true if the device is in factory
         Ok(true)
     }
+}
+
+fn get_secure_storage_binder() -> Result<Strong<dyn ISecureStorage>, Error> {
+    let storage_binder = wait_for_interface(DEFAULT_SECURE_STORAGE_SERVICE_NAME)
+        .map_err(|e| am_err!(InternalError, "error in obtaining the storage binder: {:?}", e))?;
+    Ok(storage_binder)
 }
 
 struct TrustyPersistentStorage {
