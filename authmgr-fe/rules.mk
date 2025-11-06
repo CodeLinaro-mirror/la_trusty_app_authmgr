@@ -55,6 +55,13 @@ MODULE_BINDGEN_ALLOW_VARS := \
 
 MODULE_BINDGEN_SRC_HEADER := $(LOCAL_DIR)/bindings.h
 
+ifeq (true,$(call TOBOOL,$(AUTHMGRFE_ACCESSOR_DEVICESTATE)))
+
+MODULE_RUSTFLAGS += \
+	--cfg 'feature="authmgrfe_accessor_devicestate"' \
+
+endif
+
 ifeq (true,$(call TOBOOL,$(AUTHMGRFE_ACCESSOR_STORAGE)))
 
 MODULE_RUSTFLAGS += \
