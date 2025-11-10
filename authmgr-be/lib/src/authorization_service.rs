@@ -24,13 +24,12 @@ use android_hardware_security_see_authmgr::aidl::android::hardware::security::se
     SignedConnectionRequest::SignedConnectionRequest,
 };
 use android_hardware_security_see_authmgr::binder;
-use authgraph_core::key::{CertChain, InstanceIdentifier};
 use authmgr_be::{
     am_err,
     authorization::AuthMgrBE,
     data_structures::{ConnectionAuthState, MemoryLimits},
     error::{Error, ErrorCode},
-    traits::{Device, PersistentStorage, RawConnection, RpcConnection, Storage, WriteMode},
+    traits::{Device, RawConnection, RpcConnection},
 };
 use authmgr_be_storage_impl::{ISecureStorage, SecureStorage, DEFAULT_SECURE_STORAGE_SERVICE_NAME};
 use authmgr_common::{
@@ -41,14 +40,14 @@ use authmgr_handover_aidl::aidl::android::trusty::handover::ITrustedServicesHand
 use binder::ParcelFileDescriptor;
 use binder::SpIBinder;
 use binder::Strong;
-use log::{debug, error, info, warn};
+use log::{debug, error, info};
 use rpcbinder::{FileDescriptorTransportMode, RpcSession};
 use service_manager::{service_name_to_trusty_c_port, wait_for_interface, HANDOVER_SERVICE_PREFIX};
 use std::os::fd::FromRawFd;
 use std::os::fd::OwnedFd;
 use std::sync::Arc;
 use std::sync::Mutex;
-use storage::{OpenMode, Port, SecureFile, Session};
+use system_state::{ProvisioningAllowedFlagValues, SystemState, SystemStateFlag};
 use tipc::{ClientIdentifier, Handle};
 
 /// Represents a per-session RPC binder object which implements the `IAuthMgrAuthorization`
@@ -213,7 +212,6 @@ impl AuthMgrGlobalState {
         let authmgr_core = AuthMgrBE::new(
             authmgr_be_impl::crypto_trait_impls(),
             Box::new(DeviceInformation::new()?),
-            // TODO b/404865387: Deletion of the test vms is yet to be implemented.
             Box::new(SecureStorage::new(&get_secure_storage_binder()?)?),
             memory_limits,
         )?;
@@ -334,13 +332,32 @@ impl Device for DeviceInformation {
         Ok(())
     }
 
-    fn is_persistent_instance_creation_allowed(
-        &self,
-        _instance_id: &InstanceIdentifier,
-        _dice_chain: &CertChain,
-    ) -> Result<bool, Error> {
-        // TODO: b/400116782. Check the system state and return true if the device is in factory
-        Ok(true)
+    /// Return true if TEE  is in the factory provisioning stage.
+    fn is_factory_provisioning_allowed(&self) -> Result<bool, Error> {
+        let system_state = SystemState::try_connect().map_err(|e| {
+            am_err!(
+                InternalError,
+                "Failed to connect to the system state server to retrieve provisioning state: {:?}",
+                e
+            )
+        })?;
+        let flag: ProvisioningAllowedFlagValues = system_state
+            .get_flag(SystemStateFlag::ProvisioningAllowed)
+            .map_err(|e| {
+                am_err!(
+                    InternalError,
+                    "Failed to retrieve provisioning allowed system state flag: {:?}",
+                    e
+                )
+            })?
+            .try_into()
+            .map_err(|_e| {
+                am_err!(
+                    InternalError,
+                    "Failed to convert system state flag into provisioning allowed flag values"
+                )
+            })?;
+        Ok(matches!(flag, ProvisioningAllowedFlagValues::ProvisioningAllowed))
     }
 }
 
@@ -349,125 +366,3 @@ fn get_secure_storage_binder() -> Result<Strong<dyn ISecureStorage>, Error> {
         .map_err(|e| am_err!(InternalError, "error in obtaining the storage binder: {:?}", e))?;
     Ok(storage_binder)
 }
-
-struct TrustyPersistentStorage {
-    session: Arc<Mutex<Session>>,
-}
-
-impl TrustyPersistentStorage {
-    fn new() -> Result<Self, Error> {
-        let session = Session::new(Port::TamperDetectEarlyAccess, true).map_err(|e| {
-            am_err!(InternalError, "error in creating a secure storage session: {:?}", e)
-        })?;
-        Ok(TrustyPersistentStorage { session: Arc::new(Mutex::new(session)) })
-    }
-}
-
-fn open_existing_file(
-    session: &mut Session,
-    file_path: &str,
-    open_mode: OpenMode,
-) -> Result<Option<SecureFile>, Error> {
-    session.open_file(file_path, open_mode).map_or_else(
-        |e| {
-            if let storage::Error::Code(trusty_sys::Error::NotFound) = e {
-                Ok(None)
-            } else if let storage::Error::Code(trusty_sys::Error::ChannelClosed) = e {
-                // TODO: This is a temporary fix, until storage client is fixed. This is added only
-                // to the open_existing_file path because that is the first call path to storage.
-                warn!("Storage returned ChannelClosed. Re-establishing the session.");
-                let new_session =
-                    Session::new(Port::TamperDetectEarlyAccess, true).map_err(|e| {
-                        am_err!(
-                            InternalError,
-                            "error in re-creating a secure storage session: {:?}",
-                            e
-                        )
-                    })?;
-                *session = new_session;
-                session.open_file(file_path, open_mode).map_or_else(
-                    |e| {
-                        if let storage::Error::Code(trusty_sys::Error::NotFound) = e {
-                            Ok(None)
-                        } else {
-                            Err(am_err!(
-                                InternalError,
-                                "error in opening the file: {:?}, due to: {:?}",
-                                file_path,
-                                e
-                            ))
-                        }
-                    },
-                    |file| Ok(Some(file)),
-                )
-            } else {
-                Err(am_err!(
-                    InternalError,
-                    "error in opening the file: {:?}, due to: {:?}",
-                    file_path,
-                    e
-                ))
-            }
-        },
-        |file| Ok(Some(file)),
-    )
-}
-
-fn open_new_file(session: &mut Session, file_path: &str) -> Result<SecureFile, Error> {
-    session.open_file(file_path, OpenMode::CreateExclusive).map_err(|e| {
-        if let storage::Error::Code(trusty_sys::Error::AlreadyExists) = e {
-            am_err!(InternalError, "storage already exists in the given file path: {:?}", file_path)
-        } else {
-            am_err!(InternalError, "error in opening the file: {:?}", e)
-        }
-    })
-}
-
-impl Storage for TrustyPersistentStorage {
-    fn read(&self, file_path: &str) -> Result<Option<Vec<u8>>, Error> {
-        let mut session = self.session.lock().unwrap();
-        match open_existing_file(&mut session, file_path, OpenMode::Open)? {
-            Some(file) => {
-                let file_size = session.get_size(&file).map_err(|e| {
-                    am_err!(InternalError, "error in getting the file size: {:?}", e)
-                })?;
-                let mut buffer = Vec::<u8>::new();
-                buffer.try_reserve(file_size)?;
-                for _i in 0..file_size {
-                    buffer.push(0u8);
-                }
-                let content = session
-                    .read_all(&file, &mut buffer)
-                    .map_err(|e| am_err!(InternalError, "error in reading the file: {:?}", e))?;
-                let file_content_size = content.len();
-                buffer.truncate(file_content_size);
-                Ok(Some(buffer))
-            }
-            None => Ok(None),
-        }
-    }
-
-    fn write(&mut self, file_path: &str, data: &[u8], write_mode: WriteMode) -> Result<(), Error> {
-        let mut session = self.session.lock().unwrap();
-        let mut file = match write_mode {
-            WriteMode::CreateExclusive => open_new_file(&mut session, file_path)?,
-            WriteMode::OverwriteExisting => {
-                match open_existing_file(&mut session, file_path, OpenMode::TruncateExisting)? {
-                    Some(file) => file,
-                    None => {
-                        return Err(am_err!(
-                            InternalError,
-                            "storage does not exist in the given file path: {:?}",
-                            file_path
-                        ))
-                    }
-                }
-            }
-        };
-        session
-            .write_all(&mut file, data)
-            .map_err(|e| am_err!(InternalError, "error in writing to the file: {:?}", e))
-    }
-}
-
-impl PersistentStorage for TrustyPersistentStorage {}

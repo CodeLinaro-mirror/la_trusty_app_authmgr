@@ -46,20 +46,15 @@ pub use accessor::{AuthMgrAccessor, SecurityConfig};
 const SECURE_STORAGE_SERVICE_NAME: &str =
     "android.hardware.security.see.storage.ISecureStorage/default";
 const HWCRYPTO_SERVICE_NAME: &str = "android.hardware.security.see.hwcrypto.IHwCryptoKey/default";
+const DEVICE_STATE_SERVICE_NAME: &str =
+    "android.hardware.security.see.devicestate.IDeviceState/default";
 
 const HWBCC_PORT: &str = "com.android.trusty.hwbcc";
 
-const PORT_COUNT: usize =
-    if cfg!(all(feature = "authmgrfe_accessor_storage", feature = "authmgrfe_accessor_hwcrypto")) {
-        3
-    } else if cfg!(any(
-        feature = "authmgrfe_accessor_storage",
-        feature = "authmgrfe_accessor_hwcrypto"
-    )) {
-        2
-    } else {
-        1
-    };
+const PORT_COUNT: usize = 1
+    + if cfg!(feature = "authmgrfe_accessor_storage") { 1 } else { 0 }
+    + if cfg!(feature = "authmgrfe_accessor_hwcrypto") { 1 } else { 0 }
+    + if cfg!(feature = "authmgrfe_accessor_devicestate") { 1 } else { 0 };
 
 const CONNECTION_COUNT: usize = 6;
 
@@ -148,6 +143,14 @@ fn add_accessors_to_dispatcher(
         )?;
     }
 
+    if cfg!(feature = "authmgrfe_accessor_devicestate") {
+        let _ = add_accessor_to_authmgr_dispatcher(
+            dispatcher,
+            DEVICE_STATE_SERVICE_NAME,
+            SecurityConfig::Secure { authmgr: Arc::clone(&authmgr), pvmdice: Arc::clone(&pvmdice) },
+        )?;
+    }
+
     Ok(())
 }
 
@@ -168,7 +171,11 @@ pub fn init_and_start_loop() -> Result<(), AuthMgrFeTrustyError> {
 
     dispatcher.add_service(Rc::new(pvmdice_service), pvmdice_port_cfg)?;
 
-    if cfg!(any(feature = "authmgrfe_accessor_storage", feature = "authmgrfe_accessor_hwcrypto")) {
+    if cfg!(any(
+        feature = "authmgrfe_accessor_storage",
+        feature = "authmgrfe_accessor_hwcrypto",
+        feature = "authmgrfe_accessor_devicestate"
+    )) {
         add_accessors_to_dispatcher(&mut dispatcher, pvmdice)?;
     }
 
