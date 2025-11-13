@@ -24,7 +24,6 @@ use android_hardware_security_see_authmgr::aidl::android::hardware::security::se
     SignedConnectionRequest::SignedConnectionRequest,
 };
 use android_hardware_security_see_authmgr::binder;
-use authgraph_core::key::{CertChain, InstanceIdentifier};
 use authmgr_be::{
     am_err,
     authorization::AuthMgrBE,
@@ -49,6 +48,7 @@ use std::os::fd::OwnedFd;
 use std::sync::Arc;
 use std::sync::Mutex;
 use storage::{OpenMode, Port, SecureFile, Session};
+use system_state::{ProvisioningAllowedFlagValues, SystemState, SystemStateFlag};
 use tipc::{ClientIdentifier, Handle};
 
 /// Represents a per-session RPC binder object which implements the `IAuthMgrAuthorization`
@@ -334,13 +334,32 @@ impl Device for DeviceInformation {
         Ok(())
     }
 
-    fn is_persistent_instance_creation_allowed(
-        &self,
-        _instance_id: &InstanceIdentifier,
-        _dice_chain: &CertChain,
-    ) -> Result<bool, Error> {
-        // TODO: b/400116782. Check the system state and return true if the device is in factory
-        Ok(true)
+    /// Return true if TEE  is in the factory provisioning stage.
+    fn is_factory_provisioning_allowed(&self) -> Result<bool, Error> {
+        let system_state = SystemState::try_connect().map_err(|e| {
+            am_err!(
+                InternalError,
+                "Failed to connect to the system state server to retrieve provisioning state: {:?}",
+                e
+            )
+        })?;
+        let flag: ProvisioningAllowedFlagValues = system_state
+            .get_flag(SystemStateFlag::ProvisioningAllowed)
+            .map_err(|e| {
+                am_err!(
+                    InternalError,
+                    "Failed to retrieve provisioning allowed system state flag: {:?}",
+                    e
+                )
+            })?
+            .try_into()
+            .map_err(|_e| {
+                am_err!(
+                    InternalError,
+                    "Failed to convert system state flag into provisioning allowed flag values"
+                )
+            })?;
+        Ok(matches!(flag, ProvisioningAllowedFlagValues::ProvisioningAllowed))
     }
 }
 
