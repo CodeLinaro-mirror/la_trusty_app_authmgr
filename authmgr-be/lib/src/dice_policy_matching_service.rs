@@ -92,7 +92,10 @@ impl IAuthMgrDICEPolicyMatching for DICEPolicyMatchingService {
                 errcode_to_binder_err(e)
             })?;
         Ok(ClientMetaData {
-            instanceIdentifier: client_metadata.instance_id,
+            instanceIdentifier: client_metadata
+                .instance_id
+                .try_to_vec()
+                .map_err(errcode_to_binder_err)?,
             clientIdentifier: client_metadata.client_id.0,
             isPersistent: client_metadata.is_persistent,
         })
