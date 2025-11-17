@@ -43,11 +43,14 @@ use tipc::{ClientIdentifier, Uuid};
 
 pub use accessor::{AuthMgrAccessor, SecurityConfig};
 
-const SECURE_STORAGE_SERVICE_NAME: &str =
-    "android.hardware.security.see.storage.ISecureStorage/default";
-const HWCRYPTO_SERVICE_NAME: &str = "android.hardware.security.see.hwcrypto.IHwCryptoKey/default";
+#[cfg(feature = "authmgrfe_accessor_devicestate")]
 const DEVICE_STATE_SERVICE_NAME: &str =
     "android.hardware.security.see.devicestate.IDeviceState/default";
+#[cfg(feature = "authmgrfe_accessor_hwcrypto")]
+const HWCRYPTO_SERVICE_NAME: &str = "android.hardware.security.see.hwcrypto.IHwCryptoKey/default";
+#[cfg(feature = "authmgrfe_accessor_storage")]
+const SECURE_STORAGE_SERVICE_NAME: &str =
+    "android.hardware.security.see.storage.ISecureStorage/default";
 
 const HWBCC_PORT: &str = "com.android.trusty.hwbcc";
 
@@ -127,26 +130,20 @@ fn add_accessors_to_dispatcher(
     } else {
         authenticate_pvm(&mut authmgr.lock().unwrap(), &pvmdice.lock().unwrap())?;
     }
-    if cfg!(feature = "authmgrfe_accessor_storage") {
-        let _ = add_accessor_to_authmgr_dispatcher(
-            dispatcher,
-            SECURE_STORAGE_SERVICE_NAME,
-            SecurityConfig::Secure { authmgr: Arc::clone(&authmgr), pvmdice: Arc::clone(&pvmdice) },
-        )?;
-    }
 
-    if cfg!(feature = "authmgrfe_accessor_hwcrypto") {
-        let _ = add_accessor_to_authmgr_dispatcher(
-            dispatcher,
-            HWCRYPTO_SERVICE_NAME,
-            SecurityConfig::Secure { authmgr: Arc::clone(&authmgr), pvmdice: Arc::clone(&pvmdice) },
-        )?;
-    }
+    let trusted_hal_service_names = [
+        #[cfg(feature = "authmgrfe_accessor_devicestate")]
+        DEVICE_STATE_SERVICE_NAME,
+        #[cfg(feature = "authmgrfe_accessor_hwcrypto")]
+        HWCRYPTO_SERVICE_NAME,
+        #[cfg(feature = "authmgrfe_accessor_storage")]
+        SECURE_STORAGE_SERVICE_NAME,
+    ];
 
-    if cfg!(feature = "authmgrfe_accessor_devicestate") {
-        let _ = add_accessor_to_authmgr_dispatcher(
+    for service_name in trusted_hal_service_names {
+        add_accessor_to_authmgr_dispatcher(
             dispatcher,
-            DEVICE_STATE_SERVICE_NAME,
+            service_name,
             SecurityConfig::Secure { authmgr: Arc::clone(&authmgr), pvmdice: Arc::clone(&pvmdice) },
         )?;
     }
@@ -188,17 +185,23 @@ pub fn init_and_start_loop() -> Result<(), AuthMgrFeTrustyError> {
         .run_event_loop()?)
 }
 
+#[cfg(any(
+    feature = "authmgrfe_accessor_devicestate",
+    feature = "authmgrfe_accessor_hwcrypto",
+    feature = "authmgrfe_accessor_devicestate"
+))]
 #[cfg(test)]
 mod authgmgr_fe_tests {
     use super::*;
     use binder::IBinder;
     use service_manager::*;
     use test::*;
+    #[cfg(feature = "authmgrfe_accessor_storage")]
     use android_hardware_security_see_storage::aidl::android::hardware::security::see::storage::ISecureStorage::ISecureStorage;
+    #[cfg(feature = "authmgrfe_accessor_hwcrypto")]
     use android_hardware_security_see_hwcrypto::aidl::android::hardware::security::see::hwcrypto::IHwCryptoKey::IHwCryptoKey;
 
-    test::init!();
-
+    #[cfg(feature = "authmgrfe_accessor_hwcrypto")]
     #[test]
     fn test_get_hwcrypto_binder() {
         let hwcrypto: binder::Strong<dyn IHwCryptoKey> =
@@ -207,6 +210,7 @@ mod authgmgr_fe_tests {
         assert_ok!(hwcrypto.as_binder().ping_binder());
     }
 
+    #[cfg(feature = "authmgrfe_accessor_storage")]
     #[test]
     fn test_get_secure_storage_binder() {
         let ss: binder::Strong<dyn ISecureStorage> =
@@ -214,4 +218,9 @@ mod authgmgr_fe_tests {
 
         assert_ok!(ss.as_binder().ping_binder());
     }
+}
+
+#[cfg(test)]
+mod tests {
+    test::init!();
 }
