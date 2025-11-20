@@ -46,7 +46,7 @@ use rpcbinder::RpcSession;
 use service_manager::{service_name_to_trusty_c_port};
 use std::ffi::CString;
 use std::os::fd::IntoRawFd;
-use test::assert_ok;
+use test::{assert_eq, assert_ok};
 use tipc::{Deserialize, Handle, Serialize, Serializer, TipcError};
 use trusty_std::alloc::TryAllocFrom;
 use zerocopy::IntoBytes;
@@ -640,7 +640,7 @@ fn test_authmgr_raw_command_without_authentication() {
     let _resul: Result<AuthMgrMessage, TipcError> = conn_raw.recv(&mut buf);
 
     let result2 = conn_raw.send(&cmd_raw);
-    assert!(result2.is_err());
+    test::assert!(result2.is_err());
 }
 
 #[test]
