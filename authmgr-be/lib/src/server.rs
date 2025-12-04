@@ -107,10 +107,18 @@ impl UnbufferedService for AuthMgrService {
         peer: &Uuid,
     ) -> Result<ConnectResult<Self::Connection>, TipcError> {
         debug!("Accepted AuthMgr BE connection from uuid: {peer:?}, handle: {handle:?}");
-        Ok(ConnectResult::Accept(AuthMgrConnection {
-            uuid: peer.clone(),
-            pending_to_be_routed: Arc::new(Mutex::new(true)),
-        }))
+        // TODO: 411457820 - when on_message() is changed to use a non-blocking recv(), then this
+        // connection needs to be added to the handle_set before on_message is called.
+        let connection =
+            AuthMgrConnection { uuid: *peer, pending_to_be_routed: Arc::new(Mutex::new(true)) };
+        match self.on_message(&connection, handle, &mut []) {
+            Ok(MessageResult::MaintainConnection) => Ok(ConnectResult::Accept(connection)),
+            Ok(MessageResult::CloseConnection) => Ok(ConnectResult::CloseConnection),
+            Err(e) => {
+                error!("Could not handle message, closing connection: {e:?}");
+                Err(TipcError::ChannelClosed)
+            }
+        }
     }
 
     fn on_message(
@@ -128,6 +136,9 @@ impl UnbufferedService for AuthMgrService {
         );
         if *connection_pending_to_be_routed {
             let mut temp_buffer = [0u8; MAX_MSG_SIZE];
+            // TODO: 449766545 - switch to non-blocking recv(), once it is supported. If a message
+            // is not received, go back to the handle_set by returning
+            // `MessageResult::MaintainConnection`.
             let msg: AuthMgrMessage = handle.recv(&mut temp_buffer)?;
             if msg.0.is_empty() {
                 error!("Expected a command byte, got an empty payload.");

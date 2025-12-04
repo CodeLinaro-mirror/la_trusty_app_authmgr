@@ -20,6 +20,7 @@ use alloc::sync::Arc;
 use authmgr_be::data_structures::PolicyMatchingResult as AmCorePolicyMatchingResult;
 use authmgr_be::error::PolicyMatchingError;
 use authmgr_dice_policy_matching_aidl::aidl::android::trusty::dice::policy::matching::{
+    ClientMetaData::ClientMetaData,
     Error::Error,
     IAuthMgrDICEPolicyMatching::{BnAuthMgrDICEPolicyMatching, IAuthMgrDICEPolicyMatching},
     PolicyMatchingResult::PolicyMatchingResult,
@@ -54,11 +55,10 @@ impl DICEPolicyMatchingService {
 impl IAuthMgrDICEPolicyMatching for DICEPolicyMatchingService {
     fn getPolicy(&self, client_seq_num: i64) -> binder::Result<Vec<u8>> {
         let global_state = self.global_state.lock().unwrap();
-        let policy = global_state.authmgr_core.get_policy(client_seq_num).map_err(|e| {
+        global_state.authmgr_core.get_policy(client_seq_num).map_err(|e| {
             error!("Failed to get policy for client seq num: {client_seq_num}, due to: {e:?}");
             errcode_to_binder_err(e)
-        })?;
-        Ok(policy.0)
+        })
     }
 
     fn matchPolicy(
@@ -81,6 +81,22 @@ impl IAuthMgrDICEPolicyMatching for DICEPolicyMatchingService {
         };
         Ok(aidl_result)
     }
+
+    fn getClientMetaData(&self, client_seq_num: i64) -> binder::Result<ClientMetaData> {
+        let global_state = self.global_state.lock().unwrap();
+        let client_metadata =
+            global_state.authmgr_core.get_client_metadata(client_seq_num).map_err(|e| {
+                error!(
+                    "Failed to get metadata for client seq num: {client_seq_num}, due to: {e:?}"
+                );
+                errcode_to_binder_err(e)
+            })?;
+        Ok(ClientMetaData {
+            instanceIdentifier: client_metadata.instance_id,
+            clientIdentifier: client_metadata.client_id.0,
+            isPersistent: client_metadata.is_persistent,
+        })
+    }
 }
 
 /// Convert an AuthMgr `PolicyMatchingError` into a binder error.
@@ -94,7 +110,10 @@ pub fn errcode_to_binder_err(err: PolicyMatchingError) -> binder::Status {
         PolicyMatchingError::MemoryAllocationFailed(_) => {
             binder::Status::new_service_specific_error(Error::MEMORY_ALLOCATION_FAILED.0, None)
         }
-        PolicyMatchingError::AuthMgrCommonError(_) => {
+        PolicyMatchingError::InvalidDicePolicy => {
+            binder::Status::new_service_specific_error(Error::INVALID_DICE_POLICY.0, None)
+        }
+        PolicyMatchingError::AuthMgrCommonError(_) | PolicyMatchingError::InternalError => {
             binder::Status::new_exception(binder::ExceptionCode::SERVICE_SPECIFIC, None)
         }
     }
