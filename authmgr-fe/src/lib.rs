@@ -37,6 +37,7 @@ use dice_handover::get_dice_handover;
 use hwbcc::srv::HwBccService;
 use pvmdice::{PvmDice, PvmDiceThreadSafe};
 use rpcbinder::RpcServer;
+use service_manager::get_supported_vintf_services;
 use std::sync::{Arc, Mutex};
 use tipc::{service_dispatcher, Manager, PortCfg};
 use tipc::{ClientIdentifier, Uuid};
@@ -140,13 +141,19 @@ fn add_accessors_to_dispatcher(
         SECURE_STORAGE_SERVICE_NAME,
     ];
 
-    for service_name in trusted_hal_service_names {
-        add_accessor_to_authmgr_dispatcher(
-            dispatcher,
-            service_name,
-            SecurityConfig::Secure { authmgr: Arc::clone(&authmgr), pvmdice: Arc::clone(&pvmdice) },
-        )?;
-    }
+    get_supported_vintf_services()
+        .iter()
+        .filter(|&service_name| trusted_hal_service_names.contains(service_name))
+        .try_for_each(|&service_name| {
+            add_accessor_to_authmgr_dispatcher(
+                dispatcher,
+                service_name,
+                SecurityConfig::Secure {
+                    authmgr: Arc::clone(&authmgr),
+                    pvmdice: Arc::clone(&pvmdice),
+                },
+            )
+        })?;
 
     Ok(())
 }
