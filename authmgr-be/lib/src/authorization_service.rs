@@ -90,13 +90,17 @@ impl AuthMgrAuthorizationRPCService {
             global_state,
             connection_information: Arc::new(Mutex::new(connection_information)),
         };
-        Some(
-            BnAuthMgrAuthorization::new_binder(
-                authmgr_authorization,
-                binder::BinderFeatures::default(),
-            )
-            .as_binder(),
-        )
+        let authmgr_authorization_binder = BnAuthMgrAuthorization::new_binder(
+            authmgr_authorization,
+            binder::BinderFeatures::default(),
+        );
+        trusted_hal_stability_ext::add_trusted_hal_extension::<
+            dyn IAuthMgrAuthorization,
+            BnAuthMgrAuthorization,
+        >(&authmgr_authorization_binder)
+        .ok()?;
+
+        Some(authmgr_authorization_binder.as_binder())
     }
 }
 
