@@ -55,6 +55,13 @@ MODULE_BINDGEN_ALLOW_VARS := \
 
 MODULE_BINDGEN_SRC_HEADER := $(LOCAL_DIR)/bindings.h
 
+ifeq (true,$(call TOBOOL,$(AUTHMGRFE_ACCESSOR_DEVICESTATE)))
+
+MODULE_RUSTFLAGS += \
+	--cfg 'feature="authmgrfe_accessor_devicestate"' \
+
+endif
+
 ifeq (true,$(call TOBOOL,$(AUTHMGRFE_ACCESSOR_STORAGE)))
 
 MODULE_RUSTFLAGS += \
@@ -82,6 +89,13 @@ ifeq (true,$(call TOBOOL,$(AUTHMGRFE_LAZY_PHASE_1)))
 
 MODULE_RUSTFLAGS += \
 	--cfg 'feature="authmgrfe_lazy_phase_1"' \
+
+endif
+
+ifeq (true,$(call TOBOOL,$(AUTHMGR_MOCK_TRANSPORT_ID)))
+
+MODULE_RUSTFLAGS += \
+	--cfg 'feature="authmgr_mock_transport_id"' \
 
 endif
 

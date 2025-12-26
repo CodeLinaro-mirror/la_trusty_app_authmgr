@@ -31,10 +31,11 @@ use authgraph_core_test::{
 };
 use authmgr_common::{
     signed_connection_request::{
-        Challenge, ConnectionRequest, TEMP_AUTHMGR_BE_TRANSPORT_ID, TEMP_AUTHMGR_FE_TRANSPORT_ID,
+        Challenge, ConnectionRequest, AUTHMGR_BE_TRANSPORT_ID, TransportID,
     },
     Token, CMD_RAW, CMD_RPC, TOKEN_LENGTH,
 };
+use authmgr_be::data_structures::{InstanceIdentifier, UUID_SIZE, INSTANCE_IDENTIFIER_SIZE};
 use authmgr_common_util::{
     get_constraint_spec_for_static_trusty_ta, get_constraints_spec_for_trusty_vm,
     policy_for_dice_node,
@@ -125,11 +126,12 @@ fn test_authmgr_init_auth_ok() {
         rpc_session.setup_preconnected_client(cb),
         "Failed to setup pre-connected client for the authmgr rpc service."
     );
-    // Create a test DICE chain (with CDI secrets for signing) with an instance hash in vm_entry
-    let (_signing_key, _cdi_values, cert_chain) =
-        create_dice_cert_chain_for_guest_os(Some(generate_random_instance_hash()), 1);
-    let result_init_auth = rpc_session
-        .initAuthentication(&ExplicitKeyDiceCertChain { diceCertChain: cert_chain }, None);
+    // Create a test DICE chain (with CDI secrets for signing)
+    let (_signing_key, _cdi_values, cert_chain) = create_dice_cert_chain_for_guest_os(None, 1);
+    let result_init_auth = rpc_session.initAuthentication(
+        &ExplicitKeyDiceCertChain { diceCertChain: cert_chain },
+        Some(&generate_test_vm_instance_id()),
+    );
     let _challenge = assert_ok!(result_init_auth, "Failed to invoke initAuthentication.");
 }
 
@@ -152,8 +154,10 @@ fn test_authmgr_init_auth_with_invalid_dice_chain() {
         "Failed to setup pre-connected client for the authmgr rpc service."
     );
 
-    let result_init_auth = rpc_session
-        .initAuthentication(&ExplicitKeyDiceCertChain { diceCertChain: Vec::<u8>::new() }, None);
+    let result_init_auth = rpc_session.initAuthentication(
+        &ExplicitKeyDiceCertChain { diceCertChain: Vec::<u8>::new() },
+        Some(&generate_test_vm_instance_id()),
+    );
     let expected_err =
         binder::Status::new_service_specific_error(Error::INVALID_DICE_CERT_CHAIN.0, None);
     assert_eq!(result_init_auth.err(), Some(expected_err));
@@ -177,11 +181,11 @@ fn test_authmgr_init_auth_no_instance_id() {
         rpc_session.setup_preconnected_client(cb),
         "Failed to setup pre-connected client for the authmgr rpc service."
     );
-    // Create a test DICE chain (with CDI secrets for signing) without instance hash
+    // Create a test DICE chain (with CDI secrets for signing)
     let (_signing_key, _cdi_values, cert_chain) = create_dice_cert_chain_for_guest_os(None, 1);
     let result_init_auth = rpc_session
         .initAuthentication(&ExplicitKeyDiceCertChain { diceCertChain: cert_chain }, None);
-    // Expect error because the instance hash is neither in the DICE chain nor provided externally
+    // Expect error because the instance id is not provided externally
     let expected_err =
         binder::Status::new_service_specific_error(Error::INVALID_INSTANCE_IDENTIFIER.0, None);
     assert_eq!(result_init_auth.err(), Some(expected_err));
@@ -205,11 +209,11 @@ fn test_authmgr_init_auth_external_instance_id() {
         rpc_session.setup_preconnected_client(cb),
         "Failed to setup pre-connected client for the authmgr rpc service."
     );
-    // Create a test DICE chain (with CDI secrets for signing) without instance hash
+    // Create a test DICE chain (with CDI secrets for signing)
     let (_signing_key, _cdi_values, cert_chain) = create_dice_cert_chain_for_guest_os(None, 1);
     let result_init_auth = rpc_session.initAuthentication(
         &ExplicitKeyDiceCertChain { diceCertChain: cert_chain },
-        Some(&generate_random_instance_hash()),
+        Some(&generate_test_vm_instance_id()),
     );
     assert_ok!(result_init_auth);
 }
@@ -232,15 +236,18 @@ fn test_authmgr_duplicate_init_auth_with_same_vm_id() {
         rpc_session.setup_preconnected_client(cb),
         "Failed to setup pre-connected client for the authmgr rpc service."
     );
-    // Create a test DICE chain (with CDI secrets for signing) with an instance hash in vm_entry
-    let (_signing_key, _cdi_values, cert_chain) =
-        create_dice_cert_chain_for_guest_os(Some(generate_random_instance_hash()), 1);
-    let result_init_auth = rpc_session
-        .initAuthentication(&ExplicitKeyDiceCertChain { diceCertChain: cert_chain.clone() }, None);
+    // Create a test DICE chain (with CDI secrets for signing)
+    let (_signing_key, _cdi_values, cert_chain) = create_dice_cert_chain_for_guest_os(None, 1);
+    let result_init_auth = rpc_session.initAuthentication(
+        &ExplicitKeyDiceCertChain { diceCertChain: cert_chain.clone() },
+        Some(&generate_test_vm_instance_id()),
+    );
     let _challenge = assert_ok!(result_init_auth, "Failed to invoke initAuthentication.");
 
-    let result_init_auth2 = rpc_session
-        .initAuthentication(&ExplicitKeyDiceCertChain { diceCertChain: cert_chain }, None);
+    let result_init_auth2 = rpc_session.initAuthentication(
+        &ExplicitKeyDiceCertChain { diceCertChain: cert_chain },
+        Some(&generate_test_vm_instance_id()),
+    );
     let expected_err =
         binder::Status::new_service_specific_error(Error::AUTHENTICATION_ALREADY_STARTED.0, None);
     assert_eq!(result_init_auth2.err(), Some(expected_err));
@@ -265,11 +272,12 @@ fn test_authmgr_duplicate_init_auth_with_same_vm_id_after_cache_cleanup() {
         rpc_session.setup_preconnected_client(cb),
         "Failed to setup pre-connected client for the authmgr rpc service."
     );
-    // Create a test DICE chain (with CDI secrets for signing) with an instance hash in vm_entry
-    let (_signing_key, _cdi_values, cert_chain) =
-        create_dice_cert_chain_for_guest_os(Some(generate_random_instance_hash()), 1);
-    let result_init_auth = rpc_session
-        .initAuthentication(&ExplicitKeyDiceCertChain { diceCertChain: cert_chain.clone() }, None);
+    // Create a test DICE chain (with CDI secrets for signing)
+    let (_signing_key, _cdi_values, cert_chain) = create_dice_cert_chain_for_guest_os(None, 1);
+    let result_init_auth = rpc_session.initAuthentication(
+        &ExplicitKeyDiceCertChain { diceCertChain: cert_chain.clone() },
+        Some(&generate_test_vm_instance_id()),
+    );
     let _challenge = assert_ok!(result_init_auth, "Failed to invoke initAuthentication.");
     // Drop the first connection to trigger cache cleanup
     core::mem::drop(conn_rpc);
@@ -290,8 +298,10 @@ fn test_authmgr_duplicate_init_auth_with_same_vm_id_after_cache_cleanup() {
         "Failed to setup pre-connected client for the authmgr rpc service."
     );
 
-    let result_init_auth2 = rpc_session_2
-        .initAuthentication(&ExplicitKeyDiceCertChain { diceCertChain: cert_chain }, None);
+    let result_init_auth2 = rpc_session_2.initAuthentication(
+        &ExplicitKeyDiceCertChain { diceCertChain: cert_chain },
+        Some(&generate_test_vm_instance_id()),
+    );
     let _challenge = assert_ok!(result_init_auth2);
 }
 
@@ -311,12 +321,12 @@ fn test_authmgr_complete_auth_ok() {
         rpc_session.setup_preconnected_client(cb),
         "Failed to setup pre-connected client for the authmgr rpc service."
     );
-    // Create a test DICE chain (with CDI secrets for signing) with an instance hash in vm_entry
+    // Create a test DICE chain (with CDI secrets for signing)
     let (signing_key, _cdi_values, cert_chain_bytes) =
         create_dice_cert_chain_for_guest_os(Some(generate_random_instance_hash()), 1);
     let result_init_auth = rpc_session.initAuthentication(
         &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes.clone() },
-        None,
+        Some(&generate_test_vm_instance_id()),
     );
     let challenge = assert_ok!(result_init_auth, "Failed to invoke initAuthentication.");
 
@@ -337,7 +347,7 @@ fn test_authmgr_complete_auth_ok() {
 fn test_authmgr_complete_auth_ok_followed_by_empty_policy() {
     // Test the IAuthMgrAuthorization AIDL interface - completeAuthentication. First, test happy
     // path and expect success. Then drop the authenticated connection and try again to authenticate
-    // with the same DICE chain, but with an empty DICE policy - expect error.
+    // with the same DICE chain and instance id, but with an empty DICE policy - expect error.
     let conn_rpc =
         assert_ok!(Handle::connect(&get_authmgr_port_name()), "Failed to connect to AuthMgr BE.");
     let cmd_rpc = AuthMgrMessage(vec![CMD_RPC]);
@@ -351,12 +361,13 @@ fn test_authmgr_complete_auth_ok_followed_by_empty_policy() {
         rpc_session.setup_preconnected_client(cb),
         "Failed to setup pre-connected client for the authmgr rpc service."
     );
-    // Create a test DICE chain (with CDI secrets for signing) with an instance hash in vm_entry
+    // Create a test DICE chain (with CDI secrets for signing)
     let (signing_key, _cdi_values, cert_chain_bytes) =
         create_dice_cert_chain_for_guest_os(Some(generate_random_instance_hash()), 1);
+    let instance_id = generate_test_vm_instance_id();
     let result_init_auth = rpc_session.initAuthentication(
         &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes.clone() },
-        None,
+        Some(&instance_id),
     );
     let challenge = assert_ok!(result_init_auth, "Failed to invoke initAuthentication.");
 
@@ -390,8 +401,10 @@ fn test_authmgr_complete_auth_ok_followed_by_empty_policy() {
         "Failed to setup pre-connected client for the authmgr rpc service."
     );
 
-    let result_init_auth_2 = rpc_session_2
-        .initAuthentication(&ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes }, None);
+    let result_init_auth_2 = rpc_session_2.initAuthentication(
+        &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes },
+        Some(&instance_id),
+    );
     let challenge_2: [u8; TOKEN_LENGTH] = assert_ok!(result_init_auth_2);
 
     // Build the connection request to be signed
@@ -429,12 +442,13 @@ fn test_authmgr_duplicate_init_auth_on_authenticated_connection() {
         rpc_session.setup_preconnected_client(cb),
         "Failed to setup pre-connected client for the authmgr rpc service."
     );
-    // Create a test DICE chain (with CDI secrets for signing) with an instance hash in vm_entry
+    // Create a test DICE chain (with CDI secrets for signing)
     let (signing_key, _cdi_values, cert_chain_bytes) =
         create_dice_cert_chain_for_guest_os(Some(generate_random_instance_hash()), 1);
+    let instance_id = generate_test_vm_instance_id();
     let result_init_auth = rpc_session.initAuthentication(
         &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes.clone() },
-        None,
+        Some(&instance_id),
     );
     let challenge = assert_ok!(result_init_auth, "Failed to invoke initAuthentication.");
 
@@ -451,8 +465,10 @@ fn test_authmgr_duplicate_init_auth_on_authenticated_connection() {
     assert_ok!(result_complete_auth);
 
     // Invoke step 1 of phase 1 of the protocol over the same connection
-    let result_init_auth2 = rpc_session
-        .initAuthentication(&ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes }, None);
+    let result_init_auth2 = rpc_session.initAuthentication(
+        &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes },
+        Some(&instance_id),
+    );
     let expected_err =
         binder::Status::new_service_specific_error(Error::INSTANCE_ALREADY_AUTHENTICATED.0, None);
     assert_eq!(result_init_auth2.err(), Some(expected_err));
@@ -476,12 +492,13 @@ fn test_authmgr_duplicate_init_auth_with_same_instance_id_of_authenticatd_vm_on_
         rpc_session.setup_preconnected_client(cb),
         "Failed to setup pre-connected client for the authmgr rpc service."
     );
-    // Create a test DICE chain (with CDI secrets for signing) with an instance hash in vm_entry
+    // Create a test DICE chain (with CDI secrets for signing)
     let (signing_key, _cdi_values, cert_chain_bytes) =
         create_dice_cert_chain_for_guest_os(Some(generate_random_instance_hash()), 1);
+    let instance_id = generate_test_vm_instance_id();
     let result_init_auth = rpc_session.initAuthentication(
         &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes.clone() },
-        None,
+        Some(&instance_id),
     );
     let challenge = assert_ok!(result_init_auth, "Failed to invoke initAuthentication.");
 
@@ -512,8 +529,10 @@ fn test_authmgr_duplicate_init_auth_with_same_instance_id_of_authenticatd_vm_on_
         "Failed to setup pre-connected client for the authmgr rpc service."
     );
 
-    let result_init_auth2 = rpc_session
-        .initAuthentication(&ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes }, None);
+    let result_init_auth2 = rpc_session.initAuthentication(
+        &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes },
+        Some(&instance_id),
+    );
     let expected_err =
         binder::Status::new_service_specific_error(Error::INSTANCE_ALREADY_AUTHENTICATED.0, None);
     assert_eq!(result_init_auth2.err(), Some(expected_err));
@@ -539,12 +558,13 @@ fn test_authmgr_duplicate_init_auth_with_diff_instance_ids_same_vm_id_of_authent
         rpc_session.setup_preconnected_client(cb),
         "Failed to setup pre-connected client for the authmgr rpc service."
     );
-    // Create a test DICE chain (with CDI secrets for signing) with an instance hash in vm_entry
+    // Create a test DICE chain (with CDI secrets for signing)
     let (signing_key, _cdi_values, cert_chain_bytes) =
         create_dice_cert_chain_for_guest_os(Some(generate_random_instance_hash()), 1);
+    let instance_id_1 = generate_test_vm_instance_id();
     let result_init_auth = rpc_session.initAuthentication(
         &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes.clone() },
-        None,
+        Some(&instance_id_1),
     );
     let challenge = assert_ok!(result_init_auth, "Failed to invoke initAuthentication.");
 
@@ -560,10 +580,6 @@ fn test_authmgr_duplicate_init_auth_with_diff_instance_ids_same_vm_id_of_authent
     );
     assert_ok!(result_complete_auth);
 
-    // Create a DICE chain with a different instance hash
-    let (_signing_key_2, _cdi_values_2, cert_chain_bytes_2) =
-        create_dice_cert_chain_for_guest_os(Some(generate_random_instance_hash()), 1);
-
     // Invoke step 1 of phase 1 of the protocol over a different connection
     let conn_rpc_2 = assert_ok!(Handle::connect(&get_authmgr_port_name()));
     assert_ok!(conn_rpc_2.send(&cmd_rpc), "Failed to send the command requesting RPC service.");
@@ -578,9 +594,11 @@ fn test_authmgr_duplicate_init_auth_with_diff_instance_ids_same_vm_id_of_authent
         rpc_session_2.setup_preconnected_client(cb_authmgr_2),
         "Failed to setup pre-connected client for the authmgr rpc service."
     );
-
-    let result_init_auth2 = rpc_session
-        .initAuthentication(&ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes_2 }, None);
+    let instance_id_2 = generate_test_vm_instance_id();
+    let result_init_auth2 = rpc_session.initAuthentication(
+        &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes },
+        Some(&instance_id_2),
+    );
     let expected_err =
         binder::Status::new_service_specific_error(Error::INSTANCE_ALREADY_AUTHENTICATED.0, None);
     assert_eq!(result_init_auth2.err(), Some(expected_err));
@@ -668,12 +686,12 @@ fn test_authmgr_duplicate_complete_auth_on_the_same_connection() {
         rpc_session.setup_preconnected_client(cb),
         "Failed to setup pre-connected client for the authmgr rpc service."
     );
-    // Create a test DICE chain (with CDI secrets for signing) with an instance hash in vm_entry
+    // Create a test DICE chain (with CDI secrets for signing)
     let (signing_key, _cdi_values, cert_chain_bytes) =
         create_dice_cert_chain_for_guest_os(Some(generate_random_instance_hash()), 1);
     let result_init_auth = rpc_session.initAuthentication(
         &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes.clone() },
-        None,
+        Some(&generate_test_vm_instance_id()),
     );
     let challenge = assert_ok!(result_init_auth, "Failed to invoke initAuthentication.");
 
@@ -716,12 +734,12 @@ fn test_authmgr_duplicate_complete_auth_on_new_connection() {
         rpc_session.setup_preconnected_client(cb),
         "Failed to setup pre-connected client for the authmgr rpc service."
     );
-    // Create a test DICE chain (with CDI secrets for signing) with an instance hash in vm_entry
+    // Create a test DICE chain (with CDI secrets for signing)
     let (signing_key, _cdi_values, cert_chain_bytes) =
         create_dice_cert_chain_for_guest_os(Some(generate_random_instance_hash()), 1);
     let result_init_auth = rpc_session.initAuthentication(
         &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes.clone() },
-        None,
+        Some(&generate_test_vm_instance_id()),
     );
     let challenge = assert_ok!(result_init_auth, "Failed to invoke initAuthentication.");
 
@@ -780,12 +798,13 @@ fn test_authmgr_duplicate_complete_auth_after_cache_cleanup() {
         rpc_session.setup_preconnected_client(cb),
         "Failed to setup pre-connected client for the authmgr rpc service."
     );
-    // Create a test DICE chain (with CDI secrets for signing) with an instance hash in vm_entry
+    // Create a test DICE chain (with CDI secrets for signing)
     let (signing_key, _cdi_values, cert_chain_bytes) =
         create_dice_cert_chain_for_guest_os(Some(generate_random_instance_hash()), 1);
+    let instance_id = generate_test_vm_instance_id();
     let result_init_auth = rpc_session.initAuthentication(
         &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes.clone() },
-        None,
+        Some(&instance_id),
     );
     let challenge = assert_ok!(result_init_auth, "Failed to invoke initAuthentication.");
 
@@ -820,8 +839,10 @@ fn test_authmgr_duplicate_complete_auth_after_cache_cleanup() {
         "Failed to setup pre-connected client for the authmgr rpc service."
     );
 
-    let result_init_auth_2 = rpc_session_2
-        .initAuthentication(&ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes }, None);
+    let result_init_auth_2 = rpc_session_2.initAuthentication(
+        &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes },
+        Some(&instance_id),
+    );
     let challenge_2: [u8; TOKEN_LENGTH] = assert_ok!(result_init_auth_2);
 
     // Build the connection request to be signed
@@ -862,7 +883,7 @@ fn authmgr_complete_auth_with_dice_chain_signature_error() {
     let (_signing_key, _cdi_values, cert_chain_bytes) =
         create_dice_cert_chain_for_guest_os(Some(generate_random_instance_hash()), 1);
     let (_signing_key_diff, cdi_values_diff, _cert_chain_bytes_diff) =
-        create_dice_cert_chain_for_guest_os(None, 1);
+        create_dice_cert_chain_for_guest_os(Some(generate_random_instance_hash()), 1);
     let leaf_cert_bytes = create_dice_leaf_cert(cdi_values_diff, "keymint", 1);
     let mut dice_chain =
         assert_ok!(CertChain::from_slice(&cert_chain_bytes), "Failed to decode dice chain");
@@ -878,7 +899,7 @@ fn authmgr_complete_auth_with_dice_chain_signature_error() {
         &ExplicitKeyDiceCertChain {
             diceCertChain: assert_ok!(dice_chain.to_vec(), "Failed to encode DICE cert chain."),
         },
-        None,
+        Some(&generate_test_vm_instance_id()),
     );
     let _challenge = assert_ok!(result_init_auth, "Failed to invoke initAuthentication.");
 
@@ -923,11 +944,11 @@ fn authmgr_complete_auth_with_invalid_signature() {
         create_dice_cert_chain_for_guest_os(Some(generate_random_instance_hash()), 1);
     // Create another DICE chain and use the signing key for (invalid) signing
     let (signing_key_diff, _cdi_values_diff, _cert_chain_bytes_diff) =
-        create_dice_cert_chain_for_guest_os(None, 1);
+        create_dice_cert_chain_for_guest_os(Some(generate_random_instance_hash()), 1);
 
     let result_init_auth = rpc_session.initAuthentication(
         &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes.clone() },
-        None,
+        Some(&generate_test_vm_instance_id()),
     );
     let challenge = assert_ok!(result_init_auth, "Failed to invoke initAuthentication.");
     let CompleteAuthArtifacts { signature, dice_policy, .. } = assert_ok!(
@@ -968,7 +989,7 @@ fn authmgr_complete_auth_with_invalid_dice_policy() {
 
     let result_init_auth = rpc_session.initAuthentication(
         &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes.clone() },
-        None,
+        Some(&generate_test_vm_instance_id()),
     );
     let challenge = assert_ok!(result_init_auth, "Failed to invoke initAuthentication.");
     let CompleteAuthArtifacts { signature, .. } = assert_ok!(
@@ -1021,7 +1042,7 @@ fn authmgr_complete_auth_with_non_matching_dice_chain_and_policy() {
 
     let result_init_auth = rpc_session.initAuthentication(
         &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes_1.clone() },
-        None,
+        Some(&generate_test_vm_instance_id()),
     );
     let challenge = assert_ok!(result_init_auth, "Failed to invoke initAuthentication.");
 
@@ -1078,10 +1099,10 @@ fn authmgr_rollback_protection_with_version_upgrade_for_pvm() {
         dice_policy_builder::policy_for_dice_chain(&cert_chain_bytes_1, constraint_spec.clone()),
         "Failed to building policy for pvm"
     );
-
+    let instance_id = generate_test_vm_instance_id();
     let result_init_auth = rpc_session.initAuthentication(
         &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes_1.clone() },
-        None,
+        Some(&instance_id),
     );
     let challenge = assert_ok!(result_init_auth, "Failed to invoke initAuthentication.");
 
@@ -1136,8 +1157,10 @@ fn authmgr_rollback_protection_with_version_upgrade_for_pvm() {
         "Failed to setup pre-connected client for the authmgr rpc service."
     );
 
-    let result_init_auth_2 = rpc_session_2
-        .initAuthentication(&ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes_2 }, None);
+    let result_init_auth_2 = rpc_session_2.initAuthentication(
+        &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes_2 },
+        Some(&instance_id),
+    );
     let challenge_2: [u8; TOKEN_LENGTH] = assert_ok!(result_init_auth_2);
 
     // Build the connection request to be signed
@@ -1177,8 +1200,10 @@ fn authmgr_rollback_protection_with_version_upgrade_for_pvm() {
         "Failed to setup pre-connected client for the authmgr rpc service."
     );
 
-    let result_init_auth_3 = rpc_session_3
-        .initAuthentication(&ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes_1 }, None);
+    let result_init_auth_3 = rpc_session_3.initAuthentication(
+        &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes_1 },
+        Some(&instance_id),
+    );
     let challenge_3: [u8; TOKEN_LENGTH] = assert_ok!(result_init_auth_3);
 
     // Build the connection request to be signed
@@ -1226,10 +1251,10 @@ fn authmgr_rollback_protection_with_version_downgrade_for_pvm() {
         dice_policy_builder::policy_for_dice_chain(&cert_chain_bytes_1, constraint_spec.clone()),
         "Failed to building policy for pvm"
     );
-
+    let instance_id = generate_test_vm_instance_id();
     let result_init_auth = rpc_session.initAuthentication(
         &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes_1.clone() },
-        None,
+        Some(&instance_id),
     );
     let challenge = assert_ok!(result_init_auth, "Failed to invoke initAuthentication.");
 
@@ -1286,7 +1311,7 @@ fn authmgr_rollback_protection_with_version_downgrade_for_pvm() {
 
     let result_init_auth_2 = rpc_session_2.initAuthentication(
         &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes_2.clone() },
-        None,
+        Some(&instance_id),
     );
     let challenge_2: [u8; TOKEN_LENGTH] = assert_ok!(result_init_auth_2);
 
@@ -1328,12 +1353,12 @@ fn authmgr_full_protocol_happy_path_with_hwcrypto() {
         rpc_session.setup_preconnected_client(cb),
         "Failed to setup pre-connected client for the authmgr rpc service."
     );
-    // Create a test DICE chain (with CDI secrets for signing) with an instance hash in vm_entry
+    // Create a test DICE chain (with CDI secrets for signing)
     let (signing_key, cdi_values, cert_chain_bytes) =
         create_dice_cert_chain_for_guest_os(Some(generate_random_instance_hash()), 1);
     let result_init_auth = rpc_session.initAuthentication(
         &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes.clone() },
-        None,
+        Some(&generate_test_vm_instance_id()),
     );
     let challenge = assert_ok!(result_init_auth, "Failed to invoke initAuthentication.");
 
@@ -1418,12 +1443,12 @@ fn test_authmgr_duplicate_init_auth_attempts_preserve_first_attempt() {
         "Failed to setup pre-connected client for the authmgr rpc service."
     );
 
-    // Create a test DICE chain (with CDI secrets for signing) with an instance hash in vm_entry
+    // Create a test DICE chain (with CDI secrets for signing)
     let (signing_key, _cdi_values, cert_chain_1) =
         create_dice_cert_chain_for_guest_os(Some(generate_random_instance_hash()), 1);
     let result_init_auth_1 = rpc_session_1.initAuthentication(
         &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_1.clone() },
-        None,
+        Some(&generate_test_vm_instance_id()),
     );
     let challenge_1 = assert_ok!(result_init_auth_1, "Failed to invoke initAuthentication.");
 
@@ -1442,12 +1467,12 @@ fn test_authmgr_duplicate_init_auth_attempts_preserve_first_attempt() {
             "Failed to setup pre-connected client for the authmgr rpc service."
         );
 
-        // Create a test DICE chain (with CDI secrets for signing) with an instance hash in vm_entry
+        // Create a test DICE chain (with CDI secrets for signing)
         let (_signing_key, _cdi_values, cert_chain_2) =
-            create_dice_cert_chain_for_guest_os(Some(generate_random_instance_hash()), 1);
+            create_dice_cert_chain_for_guest_os(None, 1);
         let result_init_auth_2 = rpc_session_2.initAuthentication(
             &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_2.clone() },
-            None,
+            Some(&generate_test_vm_instance_id()),
         );
         let expected_err = binder::Status::new_service_specific_error(
             Error::AUTHENTICATION_ALREADY_STARTED.0,
@@ -1487,12 +1512,12 @@ fn test_authmgr_duplicate_auth_attempts_preserve_authenticated_connection() {
         rpc_session.setup_preconnected_client(move || { Some(fd_1) }),
         "Failed to setup pre-connected client for the authmgr rpc service."
     );
-    // Create a test DICE chain (with CDI secrets for signing) with an instance hash in vm_entry
+    // Create a test DICE chain (with CDI secrets for signing)
     let (signing_key, cdi_values, cert_chain_bytes) =
         create_dice_cert_chain_for_guest_os(Some(generate_random_instance_hash()), 1);
     let result_init_auth = rpc_session.initAuthentication(
         &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes.clone() },
-        None,
+        Some(&generate_test_vm_instance_id()),
     );
     let challenge = assert_ok!(result_init_auth, "Failed to invoke initAuthentication.");
 
@@ -1519,12 +1544,12 @@ fn test_authmgr_duplicate_auth_attempts_preserve_authenticated_connection() {
             rpc_session_2.setup_preconnected_client(move || { Some(fd_2) }),
             "Failed to setup pre-connected client for the authmgr rpc service."
         );
-        // Create a test DICE chain (with CDI secrets for signing) with an instance hash in vm_entry
+        // Create a test DICE chain (with CDI secrets for signing)
         let (_signing_key, _cdi_values, cert_chain_2) =
-            create_dice_cert_chain_for_guest_os(Some(generate_random_instance_hash()), 1);
+            create_dice_cert_chain_for_guest_os(None, 1);
         let result_init_auth_2 = rpc_session_2.initAuthentication(
             &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_2.clone() },
-            None,
+            Some(&generate_test_vm_instance_id()),
         );
         let expected_err = binder::Status::new_service_specific_error(
             Error::INSTANCE_ALREADY_AUTHENTICATED.0,
@@ -1578,12 +1603,12 @@ fn test_authmgr_duplicated_auth_attempts_preserve_pending_authorization() {
         rpc_session.setup_preconnected_client(move || { Some(fd_1) }),
         "Failed to setup pre-connected client for the authmgr rpc service."
     );
-    // Create a test DICE chain (with CDI secrets for signing) with an instance hash in vm_entry
+    // Create a test DICE chain (with CDI secrets for signing)
     let (signing_key, cdi_values, cert_chain_bytes) =
         create_dice_cert_chain_for_guest_os(Some(generate_random_instance_hash()), 1);
     let result_init_auth = rpc_session.initAuthentication(
         &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes.clone() },
-        None,
+        Some(&generate_test_vm_instance_id()),
     );
     let challenge = assert_ok!(result_init_auth, "Failed to invoke initAuthentication.");
 
@@ -1618,12 +1643,12 @@ fn test_authmgr_duplicated_auth_attempts_preserve_pending_authorization() {
             rpc_session_2.setup_preconnected_client(move || { Some(fd_2) }),
             "Failed to setup pre-connected client for the authmgr rpc service."
         );
-        // Create a test DICE chain (with CDI secrets for signing) with an instance hash in vm_entry
+        // Create a test DICE chain (with CDI secrets for signing)
         let (_signing_key, _cdi_values, cert_chain_2) =
-            create_dice_cert_chain_for_guest_os(Some(generate_random_instance_hash()), 1);
+            create_dice_cert_chain_for_guest_os(None, 1);
         let result_init_auth_2 = rpc_session_2.initAuthentication(
             &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_2.clone() },
-            None,
+            Some(&generate_test_vm_instance_id()),
         );
         let expected_err = binder::Status::new_service_specific_error(
             Error::INSTANCE_ALREADY_AUTHENTICATED.0,
@@ -1669,12 +1694,12 @@ fn test_authmgr_duplicated_auth_attempts_preserve_authorized_client() {
         rpc_session.setup_preconnected_client(move || { Some(fd_1) }),
         "Failed to setup pre-connected client for the authmgr rpc service."
     );
-    // Create a test DICE chain (with CDI secrets for signing) with an instance hash in vm_entry
+    // Create a test DICE chain (with CDI secrets for signing)
     let (signing_key, cdi_values, cert_chain_bytes) =
         create_dice_cert_chain_for_guest_os(Some(generate_random_instance_hash()), 1);
     let result_init_auth = rpc_session.initAuthentication(
         &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes.clone() },
-        None,
+        Some(&generate_test_vm_instance_id()),
     );
     let challenge = assert_ok!(result_init_auth, "Failed to invoke initAuthentication.");
 
@@ -1740,12 +1765,12 @@ fn test_authmgr_duplicated_auth_attempts_preserve_authorized_client() {
             rpc_session_2.setup_preconnected_client(move || { Some(fd_2) }),
             "Failed to setup pre-connected client for the authmgr rpc service."
         );
-        // Create a test DICE chain (with CDI secrets for signing) with an instance hash in vm_entry
+        // Create a test DICE chain (with CDI secrets for signing)
         let (_signing_key, _cdi_values, cert_chain_2) =
-            create_dice_cert_chain_for_guest_os(Some(generate_random_instance_hash()), 1);
+            create_dice_cert_chain_for_guest_os(None, 1);
         let result_init_auth_2 = rpc_session_2.initAuthentication(
             &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_2.clone() },
-            None,
+            Some(&generate_test_vm_instance_id()),
         );
         let expected_err = binder::Status::new_service_specific_error(
             Error::INSTANCE_ALREADY_AUTHENTICATED.0,
@@ -1757,13 +1782,19 @@ fn test_authmgr_duplicated_auth_attempts_preserve_authorized_client() {
 }
 
 // A helper function to generate a random instance hash
-// TODO: b/404865387 - instance hash should adhere to the requirements of a "persistent" "test" vm
-// so that they can be cleaned up selectively.
 fn generate_random_instance_hash() -> [u8; 64] {
     let mut instance_hash = [0u8; 64];
     let boring_rng = BoringRng;
     boring_rng.fill_bytes(&mut instance_hash);
     instance_hash
+}
+
+// A helper function to generate an instance id for a test-vm
+fn generate_test_vm_instance_id() -> [u8; INSTANCE_IDENTIFIER_SIZE] {
+    let mut secondary_uuid = [0u8; UUID_SIZE];
+    let boring_rng = BoringRng;
+    boring_rng.fill_bytes(&mut secondary_uuid);
+    InstanceIdentifier::new_for_test_vm(secondary_uuid).0
 }
 
 fn get_authmgr_port_name() -> CString {
@@ -1822,12 +1853,12 @@ fn get_artifacts_for_pending_client_authorization() -> (Token, AuthMgrMessage) {
     (token, cmd_raw)
 }
 
-// A helper function to build the connectin request to be signged
+// A helper function to build the connection request to be signged
 fn build_conn_req(challenge: Challenge) -> ConnectionRequest {
     ConnectionRequest::new_for_ffa_transport(
         challenge,
-        TEMP_AUTHMGR_FE_TRANSPORT_ID,
-        TEMP_AUTHMGR_BE_TRANSPORT_ID,
+        get_self_ffa_vm_id(),
+        AUTHMGR_BE_TRANSPORT_ID,
     )
 }
 
@@ -1854,4 +1885,32 @@ fn create_dice_policy_for_client(client_cert_bytes: &[u8]) -> Result<Vec<u8>, Ti
 fn get_uuid_str_as_bytes(uuid_string: &str) -> Vec<u8> {
     let uuid = peer_id::Uuid::new_from_string(uuid_string).expect("could not convert to an uuid");
     uuid.as_bytes().to_vec()
+}
+
+/// A helper function to retrieve FFA VM ID
+fn get_self_ffa_vm_id() -> TransportID {
+    #[cfg(feature = "authmgr_mock_transport_id")]
+    let self_vm_id = {
+        // Pass in the authmgr-be-test TA's UUID to be used in case of direct connection
+        // (i.e. place-holder trusted-hal mode where the test-TA and the authmgr-be TA are in the
+        // same trusty VM)
+        let uuid_bytes = get_uuid_str_as_bytes("1c966e25-7729-4122-8fb6-ccd2b612430c");
+        let mock_vm_id = uuid_bytes
+            .as_slice()
+            .get(0..2)
+            .expect("cannot retrieve first two bytes from the uuid bytes slice")
+            .try_into()
+            .expect("cannot convert to an array of two bytes");
+        u16::from_ne_bytes(mock_vm_id)
+    };
+
+    #[cfg(not(feature = "authmgr_mock_transport_id"))]
+    let self_vm_id = {
+        let mut iter = peer_id::PeerIdIterator::ffa_vmids();
+        let vm_id = iter.next().expect("kernel did not provide an FF-A ID");
+        assert!(iter.next().is_none(), "kernel provided multiple FF-A IDs");
+        vm_id
+    };
+
+    self_vm_id
 }

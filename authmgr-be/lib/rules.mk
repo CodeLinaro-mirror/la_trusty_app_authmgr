@@ -38,12 +38,14 @@ MODULE_LIBRARY_DEPS += \
 	trusty/user/base/lib/authgraph-rust/tests \
 	trusty/user/base/lib/authmgr-be-rust \
 	trusty/user/base/lib/authmgr-be-impl-rust \
+	trusty/user/base/lib/authmgr-be-storage-impl-rust \
 	trusty/user/base/lib/authmgr-common-rust \
 	trusty/user/base/lib/authmgr-common-util-rust \
 	trusty/user/base/lib/storage/rust \
 	trusty/user/base/lib/secretkeeper/dice_policy \
 	trusty/user/base/lib/secretkeeper/dice-policy-builder \
 	trusty/user/base/lib/service_manager/client \
+	trusty/user/base/lib/system_state/rust \
 	trusty/user/base/lib/tipc/rust \
 	trusty/user/base/lib/trusty-log \
 	trusty/user/base/lib/trusty-std \
@@ -51,6 +53,13 @@ MODULE_LIBRARY_DEPS += \
 	$(call FIND_CRATE,coset) \
 	$(call FIND_CRATE,log) \
 	$(call FIND_CRATE,vm-memory) \
+
+ifeq (true,$(call TOBOOL,$(AUTHMGR_MOCK_TRANSPORT_ID)))
+
+MODULE_RUSTFLAGS += \
+	--cfg 'feature="authmgr_mock_transport_id"' \
+
+endif
 
 MODULE_RUST_TESTS := true
 
