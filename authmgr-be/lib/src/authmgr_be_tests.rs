@@ -1112,6 +1112,29 @@ fn authmgr_full_protocol_happy_path_with_hwcrypto() {
 }
 
 #[test]
+fn test_authmgr_authorize_then_connect_without_authenticated_connection() {
+    // Try to invoke `authorizeAndConnectClientToTrustedService` AIDL method without executing
+    // phase 1 of the protocol - expect failure.
+    let rpc_session: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
+        get_authmgr_service_binder_obj(),
+        "Failed to setup a client for the authmgr rpc service."
+    );
+    let (token, _cmd_raw) = get_artifacts_for_pending_client_authorization();
+    let result_client_authz = rpc_session.authorizeAndConnectClientToTrustedService(
+        &get_uuid_str_as_bytes(SAMPLE_UUID),
+        HWCRYPTO_TRUSTED_SERVICE_NAME,
+        &token,
+        &DiceLeafArtifacts {
+            diceLeaf: AidlDiceChainEntry { diceChainEntry: Vec::new() },
+            diceLeafPolicy: DicePolicy { dicePolicy: Vec::new() },
+        },
+    );
+    let expected_err =
+        binder::Status::new_service_specific_error(Error::CONNECTION_NOT_AUTHENTICATED.0, None);
+    assert_eq!(result_client_authz.err(), Some(expected_err));
+}
+
+#[test]
 fn test_authmgr_duplicate_init_auth_attempts_preserve_first_attempt() {
     // Test the IAuthMgrAuthorization AIDL interface:
     // The first connection completes initAuthentication. The second connection, with the same
