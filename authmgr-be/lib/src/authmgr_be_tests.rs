@@ -1247,6 +1247,84 @@ fn test_authmgr_authorize_then_connect_with_non_matching_client_dice_cert_and_po
 }
 
 #[test]
+fn test_authmgr_authorize_then_connect_for_cached_client_with_non_matching_comp_name() {
+    // Invoke `authorizeAndConnectClientToTrustedService` AIDL method as prescribed - expect success
+    // Try to authorize the same client with a change in the component name used - expect failure
+    let rpc_session: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
+        get_authmgr_service_binder_obj(),
+        "Failed to setup a client for the authmgr rpc service."
+    );
+    // Create a test DICE chain (with CDI secrets for signing)
+    let (signing_key, cdi_values, cert_chain_bytes) =
+        create_dice_cert_chain_for_guest_os(Some(generate_random_instance_hash()), 1);
+    let result_init_auth = rpc_session.initAuthentication(
+        &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes.clone() },
+        Some(&generate_test_vm_instance_id()),
+    );
+    let challenge = assert_ok!(result_init_auth, "Failed to invoke initAuthentication.");
+
+    let CompleteAuthArtifacts { signature, dice_policy, .. } = assert_ok!(
+        prepare_artifacts_for_complete_auth(&cert_chain_bytes, &signing_key, challenge),
+        "Falied to get artifacts for complete_auth."
+    );
+
+    //  Invoke step 2 of phase 1 of the protocol
+    let result_complete_auth = rpc_session.completeAuthentication(
+        &SignedConnectionRequest { signedConnectionRequest: signature },
+        &DicePolicy { dicePolicy: dice_policy },
+    );
+    assert_ok!(result_complete_auth);
+
+    let conn_raw =
+        assert_ok!(Handle::connect(&get_authmgr_port_name()), "Failed to setup a raw connection");
+    let (token, cmd_raw) = get_artifacts_for_pending_client_authorization();
+    assert_ok!(conn_raw.send(&cmd_raw));
+
+    // Execute phase 2 of the AuthMgr protocol
+    // Create DICE certificate and a DICE policy for the client
+    let leaf_cert_bytes = create_dice_leaf_cert(&cdi_values, "keymint", 1);
+    let client_policy = assert_ok!(
+        create_dice_policy_for_client(&leaf_cert_bytes),
+        "Failed to create DICE policy for the client."
+    );
+    let result_client_authz = rpc_session.authorizeAndConnectClientToTrustedService(
+        &get_uuid_str_as_bytes(SAMPLE_UUID),
+        HWCRYPTO_TRUSTED_SERVICE_NAME,
+        &token,
+        &DiceLeafArtifacts {
+            diceLeaf: AidlDiceChainEntry { diceChainEntry: leaf_cert_bytes },
+            diceLeafPolicy: DicePolicy { dicePolicy: client_policy },
+        },
+    );
+    assert_ok!(result_client_authz);
+
+    let conn_raw =
+        assert_ok!(Handle::connect(&get_authmgr_port_name()), "Failed to setup a raw connection");
+    let (token, cmd_raw) = get_artifacts_for_pending_client_authorization();
+    assert_ok!(conn_raw.send(&cmd_raw));
+
+    // Execute phase 2 of the AuthMgr protocol again
+    // Create DICE certificate and a DICE policy for the client with a different component name
+    let non_matching_leaf_cert_bytes = create_dice_leaf_cert(&cdi_values, "keymintx", 1);
+    let non_matching_client_policy = assert_ok!(
+        create_dice_policy_for_client(&non_matching_leaf_cert_bytes),
+        "Failed to create DICE policy for the client."
+    );
+    let result_client_authz_2 = rpc_session.authorizeAndConnectClientToTrustedService(
+        &get_uuid_str_as_bytes(SAMPLE_UUID),
+        HWCRYPTO_TRUSTED_SERVICE_NAME,
+        &token,
+        &DiceLeafArtifacts {
+            diceLeaf: AidlDiceChainEntry { diceChainEntry: non_matching_leaf_cert_bytes },
+            diceLeafPolicy: DicePolicy { dicePolicy: non_matching_client_policy },
+        },
+    );
+    let expected_err =
+        binder::Status::new_service_specific_error(Error::DICE_POLICY_MATCHING_FAILED.0, None);
+    assert_eq!(result_client_authz_2.err(), Some(expected_err));
+}
+
+#[test]
 fn test_authmgr_duplicate_init_auth_attempts_preserve_first_attempt() {
     // Test the IAuthMgrAuthorization AIDL interface:
     // The first connection completes initAuthentication. The second connection, with the same
