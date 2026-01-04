@@ -37,7 +37,8 @@ use authmgr_common::{
 };
 use authmgr_be::data_structures::{InstanceIdentifier, UUID_SIZE, INSTANCE_IDENTIFIER_SIZE};
 use authmgr_common_util::{
-    get_constraint_spec_for_static_trusty_ta, get_constraints_spec_for_trusty_vm,
+    get_constraint_spec_for_static_trusty_ta,
+    get_constraints_spec_for_trusty_vm,
     policy_for_dice_node,
 };
 use binder::Strong;
@@ -1524,13 +1525,13 @@ fn build_conn_req(challenge: Challenge) -> ConnectionRequest {
 
 // A helper function to create an encoded DICE policy for the client, given the client certificate
 fn create_dice_policy_for_client(client_cert_bytes: &[u8]) -> Result<Vec<u8>, TipcError> {
-    let client_constraint_spec_km = get_constraint_spec_for_static_trusty_ta();
+    let client_constraint_spec = get_constraint_spec_for_static_trusty_ta();
     let client_cert = DiceChainEntry::from_slice(&client_cert_bytes).map_err(|e| {
         log::error!("Failed to decode the client cert: {:?}", e);
         TipcError::UnknownError
     })?;
     let client_policy =
-        policy_for_dice_node(&client_cert, client_constraint_spec_km).map_err(|e| {
+        policy_for_dice_node(&client_cert, client_constraint_spec).map_err(|e| {
             log::error!("Failed to create a DICE policy for the client cert: {:?}", e);
             TipcError::UnknownError
         })?;
