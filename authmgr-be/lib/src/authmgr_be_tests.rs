@@ -479,6 +479,61 @@ fn test_authmgr_duplicate_init_auth_with_diff_instance_ids_same_vm_id_of_authent
 }
 
 #[test]
+fn test_authmgr_phase1_followed_by_init_auth_same_instance_id_dice_chain_modes_normal_debug() {
+    // Test IAuthMgrAuthorization AIDL interface - complete phase 1 with a given instance
+    // id and mode=Normal - expect success.
+    // This test ensures that an instance with mode=Debug is not allowed to authenticate when
+    // another instance with the same instance-id, but with mode=Normal is already authenticated.
+    let rpc_session: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
+        get_authmgr_service_binder_obj(),
+        "Failed to setup a client for the authmgr rpc service."
+    );
+    // Create a test DICE chain with mode=Normal (with CDI secrets for signing)
+    let (signing_key, _cdi_values, cert_chain_bytes_1) = create_dice_cert_chain_for_guest_os(
+        Some(generate_random_instance_hash()),
+        1,
+        true, /*normal mode*/
+    );
+    let instance_id = generate_test_vm_instance_id();
+    let result_init_auth = rpc_session.initAuthentication(
+        &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes_1.clone() },
+        Some(&instance_id),
+    );
+    let challenge = assert_ok!(result_init_auth, "Failed to invoke initAuthentication.");
+
+    let CompleteAuthArtifacts { signature, dice_policy, .. } = assert_ok!(
+        prepare_artifacts_for_complete_auth(&cert_chain_bytes_1, &signing_key, challenge),
+        "Falied to get artifacts for complete_auth."
+    );
+
+    // Invoke step 2 of phase 1 of the protocol
+    let result_complete_auth = rpc_session.completeAuthentication(
+        &SignedConnectionRequest { signedConnectionRequest: signature },
+        &DicePolicy { dicePolicy: dice_policy },
+    );
+    assert_ok!(result_complete_auth);
+
+    // Invoke step 1 of phase 1 of the protocol over a different connection
+    let rpc_session_2: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
+        get_authmgr_service_binder_obj(),
+        "Failed to setup a client for the authmgr rpc service."
+    );
+    // Create a test DICE chain with mode=Debug (with CDI secrets for signing)
+    let (_signing_key, _cdi_values, cert_chain_bytes_2) = create_dice_cert_chain_for_guest_os(
+        Some(generate_random_instance_hash()),
+        1,
+        false, /*debug mode*/
+    );
+    let result_init_auth2 = rpc_session_2.initAuthentication(
+        &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes_2 },
+        Some(&instance_id),
+    );
+    let expected_err =
+        binder::Status::new_service_specific_error(Error::INSTANCE_ALREADY_AUTHENTICATED.0, None);
+    assert_eq!(result_init_auth2.err(), Some(expected_err));
+}
+
+#[test]
 fn test_authmgr_raw_command_without_authentication() {
     // Test the AuthMgr Init Service by sending CMD_RAW over the connection, which should result in
     // an error and connection close at the service side because the previous steps of the protocol
