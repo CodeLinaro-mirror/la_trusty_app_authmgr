@@ -884,7 +884,7 @@ fn authmgr_complete_auth_with_dice_chain_signature_error() {
         create_dice_cert_chain_for_guest_os(Some(generate_random_instance_hash()), 1);
     let (_signing_key_diff, cdi_values_diff, _cert_chain_bytes_diff) =
         create_dice_cert_chain_for_guest_os(Some(generate_random_instance_hash()), 1);
-    let leaf_cert_bytes = create_dice_leaf_cert(cdi_values_diff, "keymint", 1);
+    let leaf_cert_bytes = create_dice_leaf_cert(&cdi_values_diff, "keymint", 1);
     let mut dice_chain =
         assert_ok!(CertChain::from_slice(&cert_chain_bytes), "Failed to decode dice chain");
     let leaf_cert =
@@ -1383,13 +1383,10 @@ fn authmgr_full_protocol_happy_path_with_hwcrypto() {
 
     // Execute phase 2 of the AuthMgr protocol
     // Create DICE certificate and a DICE policy for the client
-    let leaf_cert_bytes = create_dice_leaf_cert(cdi_values, "keymint", 1);
-    let client_constraint_spec_km = get_constraint_spec_for_static_trusty_ta();
-    let leaf_cert =
-        assert_ok!(DiceChainEntry::from_slice(&leaf_cert_bytes), "Failed to decode leaf cert");
+    let leaf_cert_bytes = create_dice_leaf_cert(&cdi_values, "keymint", 1);
     let client_policy = assert_ok!(
-        policy_for_dice_node(&leaf_cert, client_constraint_spec_km),
-        "Failed to create policy for leaf cert"
+        create_dice_policy_for_client(&leaf_cert_bytes),
+        "Failed to create DICE policy for the client."
     );
     let result_client_authz = rpc_session.authorizeAndConnectClientToTrustedService(
         &get_uuid_str_as_bytes(SAMPLE_UUID),
@@ -1397,12 +1394,7 @@ fn authmgr_full_protocol_happy_path_with_hwcrypto() {
         &token,
         &DiceLeafArtifacts {
             diceLeaf: AidlDiceChainEntry { diceChainEntry: leaf_cert_bytes },
-            diceLeafPolicy: DicePolicy {
-                dicePolicy: assert_ok!(
-                    client_policy.to_vec(),
-                    "Failed to encode client dice policy."
-                ),
-            },
+            diceLeafPolicy: DicePolicy { dicePolicy: client_policy },
         },
     );
     assert_ok!(result_client_authz);
@@ -1566,7 +1558,7 @@ fn test_authmgr_duplicate_auth_attempts_preserve_authenticated_connection() {
 
     // Execute phase 2 of the AuthMgr protocol
     // Create DICE certificate and a DICE policy for the client
-    let leaf_cert_bytes = create_dice_leaf_cert(cdi_values, "keymint", 1);
+    let leaf_cert_bytes = create_dice_leaf_cert(&cdi_values, "keymint", 1);
     let client_policy = assert_ok!(
         create_dice_policy_for_client(&leaf_cert_bytes),
         "Failed to create DICE policy for the client."
@@ -1657,7 +1649,7 @@ fn test_authmgr_duplicated_auth_attempts_preserve_pending_authorization() {
         assert_eq!(result_init_auth_2.err(), Some(expected_err));
     }
     // Execute phase 2 of the AuthMgr protocol
-    let leaf_cert_bytes = create_dice_leaf_cert(cdi_values, "keymint", 1);
+    let leaf_cert_bytes = create_dice_leaf_cert(&cdi_values, "keymint", 1);
     let client_policy = assert_ok!(
         create_dice_policy_for_client(&leaf_cert_bytes),
         "Failed to create DICE policy for the client."
@@ -1724,7 +1716,7 @@ fn test_authmgr_duplicated_auth_attempts_preserve_authorized_client() {
 
     // Execute phase 2 of the AuthMgr protocol
     // Create DICE certificate and a DICE policy for the client
-    let leaf_cert_bytes = create_dice_leaf_cert(cdi_values, "keymint", 1);
+    let leaf_cert_bytes = create_dice_leaf_cert(&cdi_values, "keymint", 1);
     let client_policy = assert_ok!(
         create_dice_policy_for_client(&leaf_cert_bytes),
         "Failed to create DICE policy for the client."
