@@ -35,6 +35,7 @@ use trusty_binder_accessor::aidl::trusty::os::ITrustyAccessor::{
     BnTrustyAccessor, ITrustyAccessor, ERROR_FAILED_TO_CONNECT_EACCES,
     ERROR_FAILED_TO_CREATE_SOCKET,
 };
+use zerocopy::IntoBytes;
 
 /// A helper macro for the common task in this file of mapping a result
 /// to a binder::Status with a service-specific error of EACCESS.
@@ -126,8 +127,7 @@ impl AuthMgrAccessor {
         let constraint_spec = get_constraint_spec_for_static_trusty_ta();
         let leaf_policy = policy_for_dice_node(&dice_leaf, constraint_spec)?;
         let leaf_policy_cbor = leaf_policy.to_vec()?;
-        let client_id = self.uuid.to_string();
-        let client_id_bytes = client_id.as_bytes();
+        let client_id_bytes: &[u8] = self.uuid.as_bytes();
 
         log::info!(
             "Attempting to authorize connection for {} from caller {:02x?}",
@@ -141,8 +141,9 @@ impl AuthMgrAccessor {
             .authorize_connection(client_id_bytes, self.service_name, dice_leaf, leaf_policy_cbor)
             .inspect(|_| {
                 log::info!(
-                    "Successfully authorized connection to {} for {client_id:?}",
-                    self.service_name
+                    "Successfully authorized connection to {} for {:02x?}",
+                    self.service_name,
+                    client_id_bytes,
                 )
             })
     }
