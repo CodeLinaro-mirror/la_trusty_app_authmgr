@@ -37,7 +37,8 @@ use authmgr_common::{
 };
 use authmgr_be::data_structures::{InstanceIdentifier, UUID_SIZE, INSTANCE_IDENTIFIER_SIZE};
 use authmgr_common_util::{
-    get_constraint_spec_for_static_trusty_ta, get_constraints_spec_for_trusty_vm,
+    get_constraint_spec_for_static_trusty_ta,
+    get_constraints_spec_for_trusty_vm,
     policy_for_dice_node,
 };
 use binder::Strong;
@@ -111,23 +112,13 @@ fn test_authmgr_rpc_command_with_session_setup() {
 #[test]
 fn test_authmgr_init_auth_ok() {
     // Test the IAuthMgrAuthorization AIDL interface - initAuthentication, expect success.
-    // Connect and send message indicating the intent to connect to the RPC service
-
-    let conn_rpc =
-        assert_ok!(Handle::connect(&get_authmgr_port_name()), "Failed to connect to AuthMgr BE.");
-    let cmd_rpc = AuthMgrMessage(vec![CMD_RPC]);
-    assert_ok!(conn_rpc.send(&cmd_rpc), "Failed to send the command requesting RPC service.");
-    let cb = || {
-        let fd = conn_rpc.as_raw_fd();
-        Some(fd)
-    };
-    let rpc_session = RpcSession::new();
     let rpc_session: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
-        rpc_session.setup_preconnected_client(cb),
-        "Failed to setup pre-connected client for the authmgr rpc service."
+        get_authmgr_service_binder_obj(),
+        "Failed to setup a client for the authmgr rpc service."
     );
     // Create a test DICE chain (with CDI secrets for signing)
-    let (_signing_key, _cdi_values, cert_chain) = create_dice_cert_chain_for_guest_os(None, 1);
+    let (_signing_key, _cdi_values, cert_chain) =
+        create_dice_cert_chain_for_guest_os(None, 1, true /*normal mode*/);
     let result_init_auth = rpc_session.initAuthentication(
         &ExplicitKeyDiceCertChain { diceCertChain: cert_chain },
         Some(&generate_test_vm_instance_id()),
@@ -139,19 +130,9 @@ fn test_authmgr_init_auth_ok() {
 fn test_authmgr_init_auth_with_invalid_dice_chain() {
     // Test the IAuthMgrAuthorization AIDL interface - initAuthentication with an invalid
     // DICE chain, expect error.
-    // Connect and send message indicating the intent to connect to the RPC service
-    let conn_rpc =
-        assert_ok!(Handle::connect(&get_authmgr_port_name()), "Failed to connect to AuthMgr BE.");
-    let cmd_rpc = AuthMgrMessage(vec![CMD_RPC]);
-    assert_ok!(conn_rpc.send(&cmd_rpc), "Failed to send the command requesting RPC service.");
-    let cb = || {
-        let fd = conn_rpc.as_raw_fd();
-        Some(fd)
-    };
-    let rpc_session = RpcSession::new();
     let rpc_session: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
-        rpc_session.setup_preconnected_client(cb),
-        "Failed to setup pre-connected client for the authmgr rpc service."
+        get_authmgr_service_binder_obj(),
+        "Failed to setup a client for the authmgr rpc service."
     );
 
     let result_init_auth = rpc_session.initAuthentication(
@@ -167,22 +148,13 @@ fn test_authmgr_init_auth_with_invalid_dice_chain() {
 fn test_authmgr_init_auth_no_instance_id() {
     // Test the IAuthMgrAuthorization AIDL interface - initAuthentication with no instance id,
     // expect error.
-    // Connect and send message indicating the intent to connect to the RPC service
-    let conn_rpc =
-        assert_ok!(Handle::connect(&get_authmgr_port_name()), "Failed to connect to AuthMgr BE.");
-    let cmd_rpc = AuthMgrMessage(vec![CMD_RPC]);
-    assert_ok!(conn_rpc.send(&cmd_rpc), "Failed to send the command requesting RPC service.");
-    let cb = || {
-        let fd = conn_rpc.as_raw_fd();
-        Some(fd)
-    };
-    let rpc_session = RpcSession::new();
     let rpc_session: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
-        rpc_session.setup_preconnected_client(cb),
-        "Failed to setup pre-connected client for the authmgr rpc service."
+        get_authmgr_service_binder_obj(),
+        "Failed to setup a client for the authmgr rpc service."
     );
     // Create a test DICE chain (with CDI secrets for signing)
-    let (_signing_key, _cdi_values, cert_chain) = create_dice_cert_chain_for_guest_os(None, 1);
+    let (_signing_key, _cdi_values, cert_chain) =
+        create_dice_cert_chain_for_guest_os(None, 1, true /*normal mode*/);
     let result_init_auth = rpc_session
         .initAuthentication(&ExplicitKeyDiceCertChain { diceCertChain: cert_chain }, None);
     // Expect error because the instance id is not provided externally
@@ -195,22 +167,13 @@ fn test_authmgr_init_auth_no_instance_id() {
 fn test_authmgr_init_auth_external_instance_id() {
     // Test the IAuthMgrAuthorization AIDL interface - initAuthentication with instance id supplied
     // in the external parameter. Expect initAuthentication to succeed.
-    // Connect and send message indicating the intent to connect to the RPC service
-    let conn_rpc =
-        assert_ok!(Handle::connect(&get_authmgr_port_name()), "Failed to connect to AuthMgr BE.");
-    let cmd_rpc = AuthMgrMessage(vec![CMD_RPC]);
-    assert_ok!(conn_rpc.send(&cmd_rpc), "Failed to send the command requesting RPC service.");
-    let cb = || {
-        let fd = conn_rpc.as_raw_fd();
-        Some(fd)
-    };
-    let rpc_session = RpcSession::new();
     let rpc_session: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
-        rpc_session.setup_preconnected_client(cb),
-        "Failed to setup pre-connected client for the authmgr rpc service."
+        get_authmgr_service_binder_obj(),
+        "Failed to setup a client for the authmgr rpc service."
     );
     // Create a test DICE chain (with CDI secrets for signing)
-    let (_signing_key, _cdi_values, cert_chain) = create_dice_cert_chain_for_guest_os(None, 1);
+    let (_signing_key, _cdi_values, cert_chain) =
+        create_dice_cert_chain_for_guest_os(None, 1, true /*normal mode*/);
     let result_init_auth = rpc_session.initAuthentication(
         &ExplicitKeyDiceCertChain { diceCertChain: cert_chain },
         Some(&generate_test_vm_instance_id()),
@@ -222,22 +185,13 @@ fn test_authmgr_init_auth_external_instance_id() {
 fn test_authmgr_duplicate_init_auth_with_same_vm_id() {
     // Test the IAuthMgrAuthorization AIDL interface - with two calls to initAuthentication, from
     // the same transport id (i.e. VM-ID), expect error.
-    // Connect and send message indicating the intent to connect to the RPC service
-    let conn_rpc =
-        assert_ok!(Handle::connect(&get_authmgr_port_name()), "Failed to connect to AuthMgr BE.");
-    let cmd_rpc = AuthMgrMessage(vec![CMD_RPC]);
-    assert_ok!(conn_rpc.send(&cmd_rpc), "Failed to send the command requesting RPC service.");
-    let cb = || {
-        let fd = conn_rpc.as_raw_fd();
-        Some(fd)
-    };
-    let rpc_session = RpcSession::new();
     let rpc_session: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
-        rpc_session.setup_preconnected_client(cb),
-        "Failed to setup pre-connected client for the authmgr rpc service."
+        get_authmgr_service_binder_obj(),
+        "Failed to setup a client for the authmgr rpc service."
     );
     // Create a test DICE chain (with CDI secrets for signing)
-    let (_signing_key, _cdi_values, cert_chain) = create_dice_cert_chain_for_guest_os(None, 1);
+    let (_signing_key, _cdi_values, cert_chain) =
+        create_dice_cert_chain_for_guest_os(None, 1, true /*normal mode*/);
     let result_init_auth = rpc_session.initAuthentication(
         &ExplicitKeyDiceCertChain { diceCertChain: cert_chain.clone() },
         Some(&generate_test_vm_instance_id()),
@@ -258,44 +212,25 @@ fn test_authmgr_duplicate_init_auth_with_same_vm_id_after_cache_cleanup() {
     // Test the IAuthMgrAuthorization AIDL interface - with two calls to initAuthentication, from
     // the same transport id (i.e. VM-ID), but after cache cleanup triggered by closing the initial
     // connection, expect success.
-    // Connect and send message indicating the intent to connect to the RPC service
-    let conn_rpc =
-        assert_ok!(Handle::connect(&get_authmgr_port_name()), "Failed to connect to AuthMgr BE.");
-    let cmd_rpc = AuthMgrMessage(vec![CMD_RPC]);
-    assert_ok!(conn_rpc.send(&cmd_rpc), "Failed to send the command requesting RPC service.");
-    let cb = || {
-        let fd = conn_rpc.as_raw_fd();
-        Some(fd)
-    };
-    let rpc_session = RpcSession::new();
     let rpc_session: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
-        rpc_session.setup_preconnected_client(cb),
-        "Failed to setup pre-connected client for the authmgr rpc service."
+        get_authmgr_service_binder_obj(),
+        "Failed to setup a client for the authmgr rpc service."
     );
     // Create a test DICE chain (with CDI secrets for signing)
-    let (_signing_key, _cdi_values, cert_chain) = create_dice_cert_chain_for_guest_os(None, 1);
+    let (_signing_key, _cdi_values, cert_chain) =
+        create_dice_cert_chain_for_guest_os(None, 1, true /*normal mode*/);
     let result_init_auth = rpc_session.initAuthentication(
         &ExplicitKeyDiceCertChain { diceCertChain: cert_chain.clone() },
         Some(&generate_test_vm_instance_id()),
     );
     let _challenge = assert_ok!(result_init_auth, "Failed to invoke initAuthentication.");
     // Drop the first connection to trigger cache cleanup
-    core::mem::drop(conn_rpc);
+    core::mem::drop(rpc_session);
 
     // Setup a new connection
-    let conn_rpc_2 =
-        assert_ok!(Handle::connect(&get_authmgr_port_name()), "Failed to connect to AuthMgr BE.");
-    assert_ok!(conn_rpc_2.send(&cmd_rpc), "Failed to send the command requesting RPC service.");
-    let cb_authmgr_2 = || {
-        let fd = conn_rpc_2.as_raw_fd();
-        Some(fd)
-    };
-
-    // Setup RPC connection to the AuthMgr service and execute step 1 of phase 1
-    let rpc_session_2 = RpcSession::new();
     let rpc_session_2: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
-        rpc_session_2.setup_preconnected_client(cb_authmgr_2),
-        "Failed to setup pre-connected client for the authmgr rpc service."
+        get_authmgr_service_binder_obj(),
+        "Failed to setup a client for the authmgr rpc service."
     );
 
     let result_init_auth2 = rpc_session_2.initAuthentication(
@@ -308,22 +243,16 @@ fn test_authmgr_duplicate_init_auth_with_same_vm_id_after_cache_cleanup() {
 #[test]
 fn test_authmgr_complete_auth_ok() {
     // Test the IAuthMgrAuthorization AIDL interface - completeAuthentication, expect success.
-    let conn_rpc =
-        assert_ok!(Handle::connect(&get_authmgr_port_name()), "Failed to connect to AuthMgr BE.");
-    let cmd_rpc = AuthMgrMessage(vec![CMD_RPC]);
-    assert_ok!(conn_rpc.send(&cmd_rpc), "Failed to send the command requesting RPC service.");
-    let cb = || {
-        let fd = conn_rpc.as_raw_fd();
-        Some(fd)
-    };
-    let rpc_session = RpcSession::new();
     let rpc_session: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
-        rpc_session.setup_preconnected_client(cb),
-        "Failed to setup pre-connected client for the authmgr rpc service."
+        get_authmgr_service_binder_obj(),
+        "Failed to setup a client for the authmgr rpc service."
     );
     // Create a test DICE chain (with CDI secrets for signing)
-    let (signing_key, _cdi_values, cert_chain_bytes) =
-        create_dice_cert_chain_for_guest_os(Some(generate_random_instance_hash()), 1);
+    let (signing_key, _cdi_values, cert_chain_bytes) = create_dice_cert_chain_for_guest_os(
+        Some(generate_random_instance_hash()),
+        1,
+        true, /*normal mode*/
+    );
     let result_init_auth = rpc_session.initAuthentication(
         &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes.clone() },
         Some(&generate_test_vm_instance_id()),
@@ -348,22 +277,16 @@ fn test_authmgr_complete_auth_ok_followed_by_empty_policy() {
     // Test the IAuthMgrAuthorization AIDL interface - completeAuthentication. First, test happy
     // path and expect success. Then drop the authenticated connection and try again to authenticate
     // with the same DICE chain and instance id, but with an empty DICE policy - expect error.
-    let conn_rpc =
-        assert_ok!(Handle::connect(&get_authmgr_port_name()), "Failed to connect to AuthMgr BE.");
-    let cmd_rpc = AuthMgrMessage(vec![CMD_RPC]);
-    assert_ok!(conn_rpc.send(&cmd_rpc), "Failed to send the command requesting RPC service.");
-    let cb = || {
-        let fd = conn_rpc.as_raw_fd();
-        Some(fd)
-    };
-    let rpc_session = RpcSession::new();
     let rpc_session: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
-        rpc_session.setup_preconnected_client(cb),
-        "Failed to setup pre-connected client for the authmgr rpc service."
+        get_authmgr_service_binder_obj(),
+        "Failed to setup a client for the authmgr rpc service."
     );
     // Create a test DICE chain (with CDI secrets for signing)
-    let (signing_key, _cdi_values, cert_chain_bytes) =
-        create_dice_cert_chain_for_guest_os(Some(generate_random_instance_hash()), 1);
+    let (signing_key, _cdi_values, cert_chain_bytes) = create_dice_cert_chain_for_guest_os(
+        Some(generate_random_instance_hash()),
+        1,
+        true, /*normal mode*/
+    );
     let instance_id = generate_test_vm_instance_id();
     let result_init_auth = rpc_session.initAuthentication(
         &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes.clone() },
@@ -383,22 +306,12 @@ fn test_authmgr_complete_auth_ok_followed_by_empty_policy() {
     );
     assert_ok!(result_complete_auth);
     // Drop the first connection to trigger cache cleanup
-    core::mem::drop(conn_rpc);
+    core::mem::drop(rpc_session);
 
     // Setup a new connection
-    let conn_rpc_2 =
-        assert_ok!(Handle::connect(&get_authmgr_port_name()), "Failed to connect to AuthMgr BE.");
-    assert_ok!(conn_rpc_2.send(&cmd_rpc), "Failed to send the command requesting RPC service.");
-    let cb_authmgr_2 = || {
-        let fd = conn_rpc_2.as_raw_fd();
-        Some(fd)
-    };
-
-    // Setup RPC connection to the AuthMgr service and execute step 1 of phase 1
-    let rpc_session_2 = RpcSession::new();
     let rpc_session_2: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
-        rpc_session_2.setup_preconnected_client(cb_authmgr_2),
-        "Failed to setup pre-connected client for the authmgr rpc service."
+        get_authmgr_service_binder_obj(),
+        "Failed to setup a client for the authmgr rpc service."
     );
 
     let result_init_auth_2 = rpc_session_2.initAuthentication(
@@ -428,23 +341,16 @@ fn test_authmgr_complete_auth_ok_followed_by_empty_policy() {
 fn test_authmgr_duplicate_init_auth_on_authenticated_connection() {
     // Test the IAuthMgrAuthorization AIDL interface - with two calls to initAuthentication, over
     // an already authenticated connection, expect error.
-    // Connect and send message indicating the intent to connect to the RPC service
-    let conn_rpc =
-        assert_ok!(Handle::connect(&get_authmgr_port_name()), "Failed to connect to AuthMgr BE.");
-    let cmd_rpc = AuthMgrMessage(vec![CMD_RPC]);
-    assert_ok!(conn_rpc.send(&cmd_rpc), "Failed to send the command requesting RPC service.");
-    let cb = || {
-        let fd = conn_rpc.as_raw_fd();
-        Some(fd)
-    };
-    let rpc_session = RpcSession::new();
     let rpc_session: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
-        rpc_session.setup_preconnected_client(cb),
-        "Failed to setup pre-connected client for the authmgr rpc service."
+        get_authmgr_service_binder_obj(),
+        "Failed to setup a client for the authmgr rpc service."
     );
     // Create a test DICE chain (with CDI secrets for signing)
-    let (signing_key, _cdi_values, cert_chain_bytes) =
-        create_dice_cert_chain_for_guest_os(Some(generate_random_instance_hash()), 1);
+    let (signing_key, _cdi_values, cert_chain_bytes) = create_dice_cert_chain_for_guest_os(
+        Some(generate_random_instance_hash()),
+        1,
+        true, /*normal mode*/
+    );
     let instance_id = generate_test_vm_instance_id();
     let result_init_auth = rpc_session.initAuthentication(
         &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes.clone() },
@@ -478,23 +384,16 @@ fn test_authmgr_duplicate_init_auth_on_authenticated_connection() {
 fn test_authmgr_duplicate_init_auth_with_same_instance_id_of_authenticatd_vm_on_new_connection() {
     // Test the IAuthMgrAuthorization AIDL interface - with two calls to initAuthentication, using
     // the same instance id of an authenticated pvm, over a new connection, expect error.
-    // Connect and send message indicating the intent to connect to the RPC service
-    let conn_rpc =
-        assert_ok!(Handle::connect(&get_authmgr_port_name()), "Failed to connect to AuthMgr BE.");
-    let cmd_rpc = AuthMgrMessage(vec![CMD_RPC]);
-    assert_ok!(conn_rpc.send(&cmd_rpc), "Failed to send the command requesting RPC service.");
-    let cb = || {
-        let fd = conn_rpc.as_raw_fd();
-        Some(fd)
-    };
-    let rpc_session = RpcSession::new();
     let rpc_session: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
-        rpc_session.setup_preconnected_client(cb),
-        "Failed to setup pre-connected client for the authmgr rpc service."
+        get_authmgr_service_binder_obj(),
+        "Failed to setup a client for the authmgr rpc service."
     );
     // Create a test DICE chain (with CDI secrets for signing)
-    let (signing_key, _cdi_values, cert_chain_bytes) =
-        create_dice_cert_chain_for_guest_os(Some(generate_random_instance_hash()), 1);
+    let (signing_key, _cdi_values, cert_chain_bytes) = create_dice_cert_chain_for_guest_os(
+        Some(generate_random_instance_hash()),
+        1,
+        true, /*normal mode*/
+    );
     let instance_id = generate_test_vm_instance_id();
     let result_init_auth = rpc_session.initAuthentication(
         &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes.clone() },
@@ -514,22 +413,13 @@ fn test_authmgr_duplicate_init_auth_with_same_instance_id_of_authenticatd_vm_on_
     );
     assert_ok!(result_complete_auth);
 
-    // Invoke step 1 of phase 1 of the protocol over a different connection**
-    let conn_rpc_2 = assert_ok!(Handle::connect(&get_authmgr_port_name()));
-    assert_ok!(conn_rpc_2.send(&cmd_rpc), "Failed to send the command requesting RPC service.");
-    let cb_authmgr_2 = || {
-        let fd = conn_rpc_2.as_raw_fd();
-        Some(fd)
-    };
-
-    // Setup RPC connection to the AuthMgr service and execute step 1 of phase 1
-    let rpc_session_2 = RpcSession::new();
-    let rpc_session: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
-        rpc_session_2.setup_preconnected_client(cb_authmgr_2),
-        "Failed to setup pre-connected client for the authmgr rpc service."
+    // Invoke step 1 of phase 1 of the protocol over a different connection
+    let rpc_session_2: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
+        get_authmgr_service_binder_obj(),
+        "Failed to setup a client for the authmgr rpc service."
     );
 
-    let result_init_auth2 = rpc_session.initAuthentication(
+    let result_init_auth2 = rpc_session_2.initAuthentication(
         &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes },
         Some(&instance_id),
     );
@@ -544,23 +434,16 @@ fn test_authmgr_duplicate_init_auth_with_diff_instance_ids_same_vm_id_of_authent
     // Test the IAuthMgrAuthorization AIDL interface - with two calls to initAuthentication, using
     // different instance ids, but the same vm-id of an authenticated pvm, over a new connection,
     // expect error.
-    // Connect and send message indicating the intent to connect to the RPC service
-    let conn_rpc =
-        assert_ok!(Handle::connect(&get_authmgr_port_name()), "Failed to connect to AuthMgr BE.");
-    let cmd_rpc = AuthMgrMessage(vec![CMD_RPC]);
-    assert_ok!(conn_rpc.send(&cmd_rpc), "Failed to send the command requesting RPC service.");
-    let cb = || {
-        let fd = conn_rpc.as_raw_fd();
-        Some(fd)
-    };
-    let rpc_session = RpcSession::new();
     let rpc_session: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
-        rpc_session.setup_preconnected_client(cb),
-        "Failed to setup pre-connected client for the authmgr rpc service."
+        get_authmgr_service_binder_obj(),
+        "Failed to setup a client for the authmgr rpc service."
     );
     // Create a test DICE chain (with CDI secrets for signing)
-    let (signing_key, _cdi_values, cert_chain_bytes) =
-        create_dice_cert_chain_for_guest_os(Some(generate_random_instance_hash()), 1);
+    let (signing_key, _cdi_values, cert_chain_bytes) = create_dice_cert_chain_for_guest_os(
+        Some(generate_random_instance_hash()),
+        1,
+        true, /*normal mode*/
+    );
     let instance_id_1 = generate_test_vm_instance_id();
     let result_init_auth = rpc_session.initAuthentication(
         &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes.clone() },
@@ -581,23 +464,69 @@ fn test_authmgr_duplicate_init_auth_with_diff_instance_ids_same_vm_id_of_authent
     assert_ok!(result_complete_auth);
 
     // Invoke step 1 of phase 1 of the protocol over a different connection
-    let conn_rpc_2 = assert_ok!(Handle::connect(&get_authmgr_port_name()));
-    assert_ok!(conn_rpc_2.send(&cmd_rpc), "Failed to send the command requesting RPC service.");
-    let cb_authmgr_2 = || {
-        let fd = conn_rpc_2.as_raw_fd();
-        Some(fd)
-    };
-
-    // Setup RPC connection to the AuthMgr service and execute step 1 of phase 1
-    let rpc_session_2 = RpcSession::new();
-    let rpc_session: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
-        rpc_session_2.setup_preconnected_client(cb_authmgr_2),
-        "Failed to setup pre-connected client for the authmgr rpc service."
+    let rpc_session_2: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
+        get_authmgr_service_binder_obj(),
+        "Failed to setup a client for the authmgr rpc service."
     );
     let instance_id_2 = generate_test_vm_instance_id();
-    let result_init_auth2 = rpc_session.initAuthentication(
+    let result_init_auth2 = rpc_session_2.initAuthentication(
         &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes },
         Some(&instance_id_2),
+    );
+    let expected_err =
+        binder::Status::new_service_specific_error(Error::INSTANCE_ALREADY_AUTHENTICATED.0, None);
+    assert_eq!(result_init_auth2.err(), Some(expected_err));
+}
+
+#[test]
+fn test_authmgr_phase1_followed_by_init_auth_same_instance_id_dice_chain_modes_normal_debug() {
+    // Test IAuthMgrAuthorization AIDL interface - complete phase 1 with a given instance
+    // id and mode=Normal - expect success.
+    // This test ensures that an instance with mode=Debug is not allowed to authenticate when
+    // another instance with the same instance-id, but with mode=Normal is already authenticated.
+    let rpc_session: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
+        get_authmgr_service_binder_obj(),
+        "Failed to setup a client for the authmgr rpc service."
+    );
+    // Create a test DICE chain with mode=Normal (with CDI secrets for signing)
+    let (signing_key, _cdi_values, cert_chain_bytes_1) = create_dice_cert_chain_for_guest_os(
+        Some(generate_random_instance_hash()),
+        1,
+        true, /*normal mode*/
+    );
+    let instance_id = generate_test_vm_instance_id();
+    let result_init_auth = rpc_session.initAuthentication(
+        &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes_1.clone() },
+        Some(&instance_id),
+    );
+    let challenge = assert_ok!(result_init_auth, "Failed to invoke initAuthentication.");
+
+    let CompleteAuthArtifacts { signature, dice_policy, .. } = assert_ok!(
+        prepare_artifacts_for_complete_auth(&cert_chain_bytes_1, &signing_key, challenge),
+        "Falied to get artifacts for complete_auth."
+    );
+
+    // Invoke step 2 of phase 1 of the protocol
+    let result_complete_auth = rpc_session.completeAuthentication(
+        &SignedConnectionRequest { signedConnectionRequest: signature },
+        &DicePolicy { dicePolicy: dice_policy },
+    );
+    assert_ok!(result_complete_auth);
+
+    // Invoke step 1 of phase 1 of the protocol over a different connection
+    let rpc_session_2: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
+        get_authmgr_service_binder_obj(),
+        "Failed to setup a client for the authmgr rpc service."
+    );
+    // Create a test DICE chain with mode=Debug (with CDI secrets for signing)
+    let (_signing_key, _cdi_values, cert_chain_bytes_2) = create_dice_cert_chain_for_guest_os(
+        Some(generate_random_instance_hash()),
+        1,
+        false, /*debug mode*/
+    );
+    let result_init_auth2 = rpc_session_2.initAuthentication(
+        &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes_2 },
+        Some(&instance_id),
     );
     let expected_err =
         binder::Status::new_service_specific_error(Error::INSTANCE_ALREADY_AUTHENTICATED.0, None);
@@ -647,18 +576,9 @@ fn test_authmgr_raw_command_without_authentication() {
 fn test_authmgr_complete_auth_without_init_auth() {
     // Test IAuthMgrAuthorization AIDL interface - by invoking completeAuthentication without
     // invoking initAuthentication before - expect error
-    let conn_rpc =
-        assert_ok!(Handle::connect(&get_authmgr_port_name()), "Failed to connect to AuthMgr BE.");
-    let cmd_rpc = AuthMgrMessage(vec![CMD_RPC]);
-    assert_ok!(conn_rpc.send(&cmd_rpc), "Failed to send the command requesting RPC service.");
-    let cb = || {
-        let fd = conn_rpc.as_raw_fd();
-        Some(fd)
-    };
-    let rpc_session = RpcSession::new();
     let rpc_session: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
-        rpc_session.setup_preconnected_client(cb),
-        "Failed to setup pre-connected client for the authmgr rpc service."
+        get_authmgr_service_binder_obj(),
+        "Failed to setup a client for the authmgr rpc service."
     );
     let result_complete_auth = rpc_session.completeAuthentication(
         &SignedConnectionRequest { signedConnectionRequest: Vec::new() },
@@ -673,22 +593,16 @@ fn test_authmgr_complete_auth_without_init_auth() {
 fn test_authmgr_duplicate_complete_auth_on_the_same_connection() {
     // Test IAuthMgrAuthorization AIDL interface - by invoking completeAuthentication on an alerady
     // authenticated connection, expect error.
-    let conn_rpc =
-        assert_ok!(Handle::connect(&get_authmgr_port_name()), "Failed to connect to AuthMgr BE.");
-    let cmd_rpc = AuthMgrMessage(vec![CMD_RPC]);
-    assert_ok!(conn_rpc.send(&cmd_rpc), "Failed to send the command requesting RPC service.");
-    let cb = || {
-        let fd = conn_rpc.as_raw_fd();
-        Some(fd)
-    };
-    let rpc_session = RpcSession::new();
     let rpc_session: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
-        rpc_session.setup_preconnected_client(cb),
-        "Failed to setup pre-connected client for the authmgr rpc service."
+        get_authmgr_service_binder_obj(),
+        "Failed to setup a client for the authmgr rpc service."
     );
     // Create a test DICE chain (with CDI secrets for signing)
-    let (signing_key, _cdi_values, cert_chain_bytes) =
-        create_dice_cert_chain_for_guest_os(Some(generate_random_instance_hash()), 1);
+    let (signing_key, _cdi_values, cert_chain_bytes) = create_dice_cert_chain_for_guest_os(
+        Some(generate_random_instance_hash()),
+        1,
+        true, /*normal mode*/
+    );
     let result_init_auth = rpc_session.initAuthentication(
         &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes.clone() },
         Some(&generate_test_vm_instance_id()),
@@ -720,23 +634,16 @@ fn test_authmgr_duplicate_complete_auth_on_the_same_connection() {
 fn test_authmgr_duplicate_complete_auth_on_new_connection() {
     // Test the IAuthMgrAuthorization AIDL interface - by invoking completeAuthentication from
     // an authenticated pvm, over a new connection, expect error.
-    // Connect and send message indicating the intent to connect to the RPC service
-    let conn_rpc =
-        assert_ok!(Handle::connect(&get_authmgr_port_name()), "Failed to connect to AuthMgr BE.");
-    let cmd_rpc = AuthMgrMessage(vec![CMD_RPC]);
-    assert_ok!(conn_rpc.send(&cmd_rpc), "Failed to send the command requesting RPC service.");
-    let cb = || {
-        let fd = conn_rpc.as_raw_fd();
-        Some(fd)
-    };
-    let rpc_session = RpcSession::new();
     let rpc_session: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
-        rpc_session.setup_preconnected_client(cb),
-        "Failed to setup pre-connected client for the authmgr rpc service."
+        get_authmgr_service_binder_obj(),
+        "Failed to setup a client for the authmgr rpc service."
     );
     // Create a test DICE chain (with CDI secrets for signing)
-    let (signing_key, _cdi_values, cert_chain_bytes) =
-        create_dice_cert_chain_for_guest_os(Some(generate_random_instance_hash()), 1);
+    let (signing_key, _cdi_values, cert_chain_bytes) = create_dice_cert_chain_for_guest_os(
+        Some(generate_random_instance_hash()),
+        1,
+        true, /*normal mode*/
+    );
     let result_init_auth = rpc_session.initAuthentication(
         &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes.clone() },
         Some(&generate_test_vm_instance_id()),
@@ -756,21 +663,12 @@ fn test_authmgr_duplicate_complete_auth_on_new_connection() {
     assert_ok!(result_complete_auth);
 
     // Invoke step 2 of phase 1 of the protocol over a different connection
-    let conn_rpc_2 = assert_ok!(Handle::connect(&get_authmgr_port_name()));
-    assert_ok!(conn_rpc_2.send(&cmd_rpc), "Failed to send the command requesting RPC service.");
-    let cb_authmgr_2 = || {
-        let fd = conn_rpc_2.as_raw_fd();
-        Some(fd)
-    };
-
-    // Setup RPC connection to the AuthMgr service and execute step 1 of phase 1
-    let rpc_session_2 = RpcSession::new();
-    let rpc_session: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
-        rpc_session_2.setup_preconnected_client(cb_authmgr_2),
-        "Failed to setup pre-connected client for the authmgr rpc service."
+    let rpc_session_2: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
+        get_authmgr_service_binder_obj(),
+        "Failed to setup a client for the authmgr rpc service."
     );
 
-    let result_complete_auth_2 = rpc_session.completeAuthentication(
+    let result_complete_auth_2 = rpc_session_2.completeAuthentication(
         &SignedConnectionRequest { signedConnectionRequest: signature },
         &DicePolicy { dicePolicy: dice_policy },
     );
@@ -784,23 +682,16 @@ fn test_authmgr_duplicate_complete_auth_after_cache_cleanup() {
     // Test the IAuthMgrAuthorization AIDL interface - with two attempts for phase 1, from
     // the same transport id (i.e. VM-ID), but after cache cleanup triggered by closing the initial
     // connection, expect success.
-    // Connect and send message indicating the intent to connect to the RPC service
-    let conn_rpc =
-        assert_ok!(Handle::connect(&get_authmgr_port_name()), "Failed to connect to AuthMgr BE.");
-    let cmd_rpc = AuthMgrMessage(vec![CMD_RPC]);
-    assert_ok!(conn_rpc.send(&cmd_rpc), "Failed to send the command requesting RPC service.");
-    let cb = || {
-        let fd = conn_rpc.as_raw_fd();
-        Some(fd)
-    };
-    let rpc_session = RpcSession::new();
     let rpc_session: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
-        rpc_session.setup_preconnected_client(cb),
-        "Failed to setup pre-connected client for the authmgr rpc service."
+        get_authmgr_service_binder_obj(),
+        "Failed to setup a client for the authmgr rpc service."
     );
     // Create a test DICE chain (with CDI secrets for signing)
-    let (signing_key, _cdi_values, cert_chain_bytes) =
-        create_dice_cert_chain_for_guest_os(Some(generate_random_instance_hash()), 1);
+    let (signing_key, _cdi_values, cert_chain_bytes) = create_dice_cert_chain_for_guest_os(
+        Some(generate_random_instance_hash()),
+        1,
+        true, /*normal mode*/
+    );
     let instance_id = generate_test_vm_instance_id();
     let result_init_auth = rpc_session.initAuthentication(
         &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes.clone() },
@@ -821,22 +712,12 @@ fn test_authmgr_duplicate_complete_auth_after_cache_cleanup() {
     assert_ok!(result_complete_auth);
 
     // Drop the first connection to trigger cache cleanup
-    core::mem::drop(conn_rpc);
+    core::mem::drop(rpc_session);
 
     // Setup a new connection
-    let conn_rpc_2 =
-        assert_ok!(Handle::connect(&get_authmgr_port_name()), "Failed to connect to AuthMgr BE.");
-    assert_ok!(conn_rpc_2.send(&cmd_rpc), "Failed to send the command requesting RPC service.");
-    let cb_authmgr_2 = || {
-        let fd = conn_rpc_2.as_raw_fd();
-        Some(fd)
-    };
-
-    // Setup RPC connection to the AuthMgr service and execute step 1 of phase 1
-    let rpc_session_2 = RpcSession::new();
     let rpc_session_2: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
-        rpc_session_2.setup_preconnected_client(cb_authmgr_2),
-        "Failed to setup pre-connected client for the authmgr rpc service."
+        get_authmgr_service_binder_obj(),
+        "Failed to setup a client for the authmgr rpc service."
     );
 
     let result_init_auth_2 = rpc_session_2.initAuthentication(
@@ -866,24 +747,22 @@ fn authmgr_complete_auth_with_dice_chain_signature_error() {
     // DICE chain has invalid signatures (note that although the DICE chain is passed in the
     // initAuthentication call, the signatures are verified only in completeAuthentication, because
     // the signature on the challenge is passed in the second call), expect error.
-    let conn_rpc =
-        assert_ok!(Handle::connect(&get_authmgr_port_name()), "Failed to connect to AuthMgr BE.");
-    let cmd_rpc = AuthMgrMessage(vec![CMD_RPC]);
-    assert_ok!(conn_rpc.send(&cmd_rpc), "Failed to send the command requesting RPC service.");
-    let cb = || {
-        let fd = conn_rpc.as_raw_fd();
-        Some(fd)
-    };
-    let rpc_session = RpcSession::new();
     let rpc_session: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
-        rpc_session.setup_preconnected_client(cb),
-        "Failed to setup pre-connected client for the authmgr rpc service."
+        get_authmgr_service_binder_obj(),
+        "Failed to setup a client for the authmgr rpc service."
     );
     // Create a test DICE chain with an invalid signature in the leaf certificate
-    let (_signing_key, _cdi_values, cert_chain_bytes) =
-        create_dice_cert_chain_for_guest_os(Some(generate_random_instance_hash()), 1);
+    let (_signing_key, _cdi_values, cert_chain_bytes) = create_dice_cert_chain_for_guest_os(
+        Some(generate_random_instance_hash()),
+        1,
+        true, /*normal mode*/
+    );
     let (_signing_key_diff, cdi_values_diff, _cert_chain_bytes_diff) =
-        create_dice_cert_chain_for_guest_os(Some(generate_random_instance_hash()), 1);
+        create_dice_cert_chain_for_guest_os(
+            Some(generate_random_instance_hash()),
+            1,
+            true, /*normal mode*/
+        );
     let leaf_cert_bytes = create_dice_leaf_cert(&cdi_values_diff, "keymint", 1);
     let mut dice_chain =
         assert_ok!(CertChain::from_slice(&cert_chain_bytes), "Failed to decode dice chain");
@@ -926,25 +805,23 @@ fn authmgr_complete_auth_with_dice_chain_signature_error() {
 fn authmgr_complete_auth_with_invalid_signature() {
     // Test the IAuthMgrAuthorization AIDL interface - invoking completeAuthentication with
     // an invalid signature, expect error.
-    let conn_rpc =
-        assert_ok!(Handle::connect(&get_authmgr_port_name()), "Failed to connect to AuthMgr BE.");
-    let cmd_rpc = AuthMgrMessage(vec![CMD_RPC]);
-    assert_ok!(conn_rpc.send(&cmd_rpc), "Failed to send the command requesting RPC service.");
-    let cb = || {
-        let fd = conn_rpc.as_raw_fd();
-        Some(fd)
-    };
-    let rpc_session = RpcSession::new();
     let rpc_session: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
-        rpc_session.setup_preconnected_client(cb),
-        "Failed to setup pre-connected client for the authmgr rpc service."
+        get_authmgr_service_binder_obj(),
+        "Failed to setup a client for the authmgr rpc service."
     );
     // Create a test DICE chain
-    let (_signing_key, _cdi_values, cert_chain_bytes) =
-        create_dice_cert_chain_for_guest_os(Some(generate_random_instance_hash()), 1);
+    let (_signing_key, _cdi_values, cert_chain_bytes) = create_dice_cert_chain_for_guest_os(
+        Some(generate_random_instance_hash()),
+        1,
+        true, /*normal mode*/
+    );
     // Create another DICE chain and use the signing key for (invalid) signing
     let (signing_key_diff, _cdi_values_diff, _cert_chain_bytes_diff) =
-        create_dice_cert_chain_for_guest_os(Some(generate_random_instance_hash()), 1);
+        create_dice_cert_chain_for_guest_os(
+            Some(generate_random_instance_hash()),
+            1,
+            true, /*normal mode*/
+        );
 
     let result_init_auth = rpc_session.initAuthentication(
         &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes.clone() },
@@ -970,22 +847,16 @@ fn authmgr_complete_auth_with_invalid_signature() {
 fn authmgr_complete_auth_with_invalid_dice_policy() {
     // Test the IAuthMgrAuthorization AIDL interface - invoking completeAuthentication with
     // an invalid policy, expect error.
-    let conn_rpc =
-        assert_ok!(Handle::connect(&get_authmgr_port_name()), "Failed to connect to AuthMgr BE.");
-    let cmd_rpc = AuthMgrMessage(vec![CMD_RPC]);
-    assert_ok!(conn_rpc.send(&cmd_rpc), "Failed to send the command requesting RPC service.");
-    let cb = || {
-        let fd = conn_rpc.as_raw_fd();
-        Some(fd)
-    };
-    let rpc_session = RpcSession::new();
     let rpc_session: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
-        rpc_session.setup_preconnected_client(cb),
-        "Failed to setup pre-connected client for the authmgr rpc service."
+        get_authmgr_service_binder_obj(),
+        "Failed to setup a client for the authmgr rpc service."
     );
     // Create a test DICE chain
-    let (signing_key, _cdi_values, cert_chain_bytes) =
-        create_dice_cert_chain_for_guest_os(Some(generate_random_instance_hash()), 1);
+    let (signing_key, _cdi_values, cert_chain_bytes) = create_dice_cert_chain_for_guest_os(
+        Some(generate_random_instance_hash()),
+        1,
+        true, /*normal mode*/
+    );
 
     let result_init_auth = rpc_session.initAuthentication(
         &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes.clone() },
@@ -1011,30 +882,27 @@ fn authmgr_complete_auth_with_invalid_dice_policy() {
 fn authmgr_complete_auth_with_non_matching_dice_chain_and_policy() {
     // Test the IAuthMgrAuthorization AIDL interface by invoking completeAuthentication where the
     // DICE chain doesn't match the policy
-    let conn_rpc =
-        assert_ok!(Handle::connect(&get_authmgr_port_name()), "Failed to connect to AuthMgr BE.");
-    let cmd_rpc = AuthMgrMessage(vec![CMD_RPC]);
-    assert_ok!(conn_rpc.send(&cmd_rpc), "Failed to send the command requesting RPC service.");
-    let cb = || {
-        let fd = conn_rpc.as_raw_fd();
-        Some(fd)
-    };
-    let rpc_session = RpcSession::new();
     let rpc_session: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
-        rpc_session.setup_preconnected_client(cb),
-        "Failed to setup pre-connected client for the authmgr rpc service."
+        get_authmgr_service_binder_obj(),
+        "Failed to setup a client for the authmgr rpc service."
     );
     // Create two test DICE chains with different inputs, and corresponding DICE policies
-    let (signing_key_1, _cdi_values_1, cert_chain_bytes_1) =
-        create_dice_cert_chain_for_guest_os(Some(generate_random_instance_hash()), 1);
+    let (signing_key_1, _cdi_values_1, cert_chain_bytes_1) = create_dice_cert_chain_for_guest_os(
+        Some(generate_random_instance_hash()),
+        1,
+        true, /*normal mode*/
+    );
     let constraint_spec = get_constraints_spec_for_trusty_vm(TEST_OS_COMPONENT_NAME);
     let _policy_1 = assert_ok!(
         dice_policy_builder::policy_for_dice_chain(&cert_chain_bytes_1, constraint_spec.clone()),
         "Failed to building policy for pvm"
     );
 
-    let (_signing_key_2, _cdi_values_2, cert_chain_bytes_2) =
-        create_dice_cert_chain_for_guest_os(Some(generate_random_instance_hash()), 3);
+    let (_signing_key_2, _cdi_values_2, cert_chain_bytes_2) = create_dice_cert_chain_for_guest_os(
+        Some(generate_random_instance_hash()),
+        3,
+        true, /*normal mode*/
+    );
     let policy_2 = assert_ok!(
         dice_policy_builder::policy_for_dice_chain(&cert_chain_bytes_2, constraint_spec),
         "Failed to building policy for pvm"
@@ -1076,24 +944,18 @@ fn authmgr_rollback_protection_with_version_upgrade_for_pvm() {
     // Test the IAuthMgrAuthorization AIDL interface by invoking completeAuthentication twice, where
     // the DICE chain security version has been upgraded in the second call, expect success.
     // Then try to authenticate with original DICE chain and policy, and expect error
-    let conn_rpc =
-        assert_ok!(Handle::connect(&get_authmgr_port_name()), "Failed to connect to AuthMgr BE.");
-    let cmd_rpc = AuthMgrMessage(vec![CMD_RPC]);
-    assert_ok!(conn_rpc.send(&cmd_rpc), "Failed to send the command requesting RPC service.");
-    let cb = || {
-        let fd = conn_rpc.as_raw_fd();
-        Some(fd)
-    };
-    let rpc_session = RpcSession::new();
     let rpc_session: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
-        rpc_session.setup_preconnected_client(cb),
-        "Failed to setup pre-connected client for the authmgr rpc service."
+        get_authmgr_service_binder_obj(),
+        "Failed to setup a client for the authmgr rpc service."
     );
     // Create a DICE chain with security version 1, and the DICE policy
     let instance_hash = generate_random_instance_hash();
     const INITIAL_SECURITY_VERSION: u64 = 1;
-    let (signing_key_1, _cdi_values_1, cert_chain_bytes_1) =
-        create_dice_cert_chain_for_guest_os(Some(instance_hash), INITIAL_SECURITY_VERSION);
+    let (signing_key_1, _cdi_values_1, cert_chain_bytes_1) = create_dice_cert_chain_for_guest_os(
+        Some(instance_hash),
+        INITIAL_SECURITY_VERSION,
+        true, /*normal mode*/
+    );
     let constraint_spec = get_constraints_spec_for_trusty_vm(TEST_OS_COMPONENT_NAME);
     let policy_1 = assert_ok!(
         dice_policy_builder::policy_for_dice_chain(&cert_chain_bytes_1, constraint_spec.clone()),
@@ -1131,30 +993,23 @@ fn authmgr_rollback_protection_with_version_upgrade_for_pvm() {
     );
     assert_ok!(result_complete_auth);
     // Drop the first connection to trigger cache cleanup
-    core::mem::drop(conn_rpc);
+    core::mem::drop(rpc_session);
 
     // Create a DICE chain with security version 3, and the DICE policy
-    let (signing_key_2, _cdi_values_2, cert_chain_bytes_2) =
-        create_dice_cert_chain_for_guest_os(Some(instance_hash), INITIAL_SECURITY_VERSION + 2);
+    let (signing_key_2, _cdi_values_2, cert_chain_bytes_2) = create_dice_cert_chain_for_guest_os(
+        Some(instance_hash),
+        INITIAL_SECURITY_VERSION + 2,
+        true, /*normal mode*/
+    );
     let policy_2 = assert_ok!(
         dice_policy_builder::policy_for_dice_chain(&cert_chain_bytes_2, constraint_spec),
         "Failed to building policy for pvm"
     );
 
     // Setup a new connection
-    let conn_rpc_2 =
-        assert_ok!(Handle::connect(&get_authmgr_port_name()), "Failed to connect to AuthMgr BE.");
-    assert_ok!(conn_rpc_2.send(&cmd_rpc), "Failed to send the command requesting RPC service.");
-    let cb_authmgr_2 = || {
-        let fd = conn_rpc_2.as_raw_fd();
-        Some(fd)
-    };
-
-    // Setup RPC connection to the AuthMgr service and execute step 1 of phase 1
-    let rpc_session_2 = RpcSession::new();
     let rpc_session_2: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
-        rpc_session_2.setup_preconnected_client(cb_authmgr_2),
-        "Failed to setup pre-connected client for the authmgr rpc service."
+        get_authmgr_service_binder_obj(),
+        "Failed to setup a client for the authmgr rpc service."
     );
 
     let result_init_auth_2 = rpc_session_2.initAuthentication(
@@ -1179,25 +1034,12 @@ fn authmgr_rollback_protection_with_version_upgrade_for_pvm() {
     assert_ok!(result_complete_auth_2);
 
     // Drop the second connection to trigger cache cleanup
-    core::mem::drop(conn_rpc_2);
+    core::mem::drop(rpc_session_2);
 
     // Setup a new connection
-    let conn_rpc_3 =
-        assert_ok!(Handle::connect(&get_authmgr_port_name()), "Failed to connect to AuthMgr BE.");
-    assert_ok!(
-        conn_rpc_3.send(&AuthMgrMessage(vec![CMD_RPC])),
-        "Failed to send the command requesting RPC service."
-    );
-    let cb_authmgr_3 = || {
-        let fd = conn_rpc_3.as_raw_fd();
-        Some(fd)
-    };
-
-    // Setup RPC connection to the AuthMgr service and execute step 1 of phase 1
-    let rpc_session_3 = RpcSession::new();
     let rpc_session_3: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
-        rpc_session_3.setup_preconnected_client(cb_authmgr_3),
-        "Failed to setup pre-connected client for the authmgr rpc service."
+        get_authmgr_service_binder_obj(),
+        "Failed to setup a client for the authmgr rpc service."
     );
 
     let result_init_auth_3 = rpc_session_3.initAuthentication(
@@ -1228,24 +1070,18 @@ fn authmgr_rollback_protection_with_version_upgrade_for_pvm() {
 fn authmgr_rollback_protection_with_version_downgrade_for_pvm() {
     // Test the IAuthMgrAuthorization AIDL interface by invoking completeAuthentication twice, where
     // the DICE chain security version has been downgraded in the second call, expect error.
-    let conn_rpc =
-        assert_ok!(Handle::connect(&get_authmgr_port_name()), "Failed to connect to AuthMgr BE.");
-    let cmd_rpc = AuthMgrMessage(vec![CMD_RPC]);
-    assert_ok!(conn_rpc.send(&cmd_rpc), "Failed to send the command requesting RPC service.");
-    let cb = || {
-        let fd = conn_rpc.as_raw_fd();
-        Some(fd)
-    };
-    let rpc_session = RpcSession::new();
     let rpc_session: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
-        rpc_session.setup_preconnected_client(cb),
-        "Failed to setup pre-connected client for the authmgr rpc service."
+        get_authmgr_service_binder_obj(),
+        "Failed to setup a client for the authmgr rpc service."
     );
     // Create two test DICE chains with different inputs, and corresponding DICE policies
     let instance_hash = generate_random_instance_hash();
     const CURRENT_SECURITY_VERSION: u64 = 3;
-    let (signing_key_1, _cdi_values_1, cert_chain_bytes_1) =
-        create_dice_cert_chain_for_guest_os(Some(instance_hash), CURRENT_SECURITY_VERSION);
+    let (signing_key_1, _cdi_values_1, cert_chain_bytes_1) = create_dice_cert_chain_for_guest_os(
+        Some(instance_hash),
+        CURRENT_SECURITY_VERSION,
+        true, /*normal mode*/
+    );
     let constraint_spec = get_constraints_spec_for_trusty_vm(TEST_OS_COMPONENT_NAME);
     let policy_1 = assert_ok!(
         dice_policy_builder::policy_for_dice_chain(&cert_chain_bytes_1, constraint_spec.clone()),
@@ -1280,10 +1116,13 @@ fn authmgr_rollback_protection_with_version_downgrade_for_pvm() {
     );
     assert_ok!(result_complete_auth);
     // Drop the first connection to trigger cache cleanup
-    core::mem::drop(conn_rpc);
+    core::mem::drop(rpc_session);
 
-    let (signing_key_2, _cdi_values_2, cert_chain_bytes_2) =
-        create_dice_cert_chain_for_guest_os(Some(instance_hash), CURRENT_SECURITY_VERSION - 2);
+    let (signing_key_2, _cdi_values_2, cert_chain_bytes_2) = create_dice_cert_chain_for_guest_os(
+        Some(instance_hash),
+        CURRENT_SECURITY_VERSION - 2,
+        true, /*normal mode*/
+    );
     let constraint_spec = get_constraints_spec_for_trusty_vm(TEST_OS_COMPONENT_NAME);
     let policy_2 = assert_ok!(
         dice_policy_builder::policy_for_dice_chain(&cert_chain_bytes_2, constraint_spec),
@@ -1291,22 +1130,9 @@ fn authmgr_rollback_protection_with_version_downgrade_for_pvm() {
     );
 
     // Setup a new connection
-    let conn_rpc_2 =
-        assert_ok!(Handle::connect(&get_authmgr_port_name()), "Failed to connect to AuthMgr BE.");
-    assert_ok!(
-        conn_rpc_2.send(&AuthMgrMessage(vec![CMD_RPC])),
-        "Failed to send the command requesting RPC service."
-    );
-    let cb_authmgr_2 = || {
-        let fd = conn_rpc_2.as_raw_fd();
-        Some(fd)
-    };
-
-    // Setup RPC connection to the AuthMgr service and execute step 1 of phase 1
-    let rpc_session_2 = RpcSession::new();
     let rpc_session_2: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
-        rpc_session_2.setup_preconnected_client(cb_authmgr_2),
-        "Failed to setup pre-connected client for the authmgr rpc service."
+        get_authmgr_service_binder_obj(),
+        "Failed to setup a client for the authmgr rpc service."
     );
 
     let result_init_auth_2 = rpc_session_2.initAuthentication(
@@ -1340,22 +1166,16 @@ fn authmgr_rollback_protection_with_version_downgrade_for_pvm() {
 #[test]
 fn authmgr_full_protocol_happy_path_with_hwcrypto() {
     // Connect to the TA and send message indicating the intent to connect to the binder RPC service
-    let conn_rpc =
-        assert_ok!(Handle::connect(&get_authmgr_port_name()), "Failed to connect to AuthMgr BE.");
-    let cmd_rpc = AuthMgrMessage(vec![CMD_RPC]);
-    assert_ok!(conn_rpc.send(&cmd_rpc), "Failed to send the command requesting RPC service.");
-    let cb = || {
-        let fd = conn_rpc.as_raw_fd();
-        Some(fd)
-    };
-    let rpc_session = RpcSession::new();
     let rpc_session: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
-        rpc_session.setup_preconnected_client(cb),
-        "Failed to setup pre-connected client for the authmgr rpc service."
+        get_authmgr_service_binder_obj(),
+        "Failed to setup a client for the authmgr rpc service."
     );
     // Create a test DICE chain (with CDI secrets for signing)
-    let (signing_key, cdi_values, cert_chain_bytes) =
-        create_dice_cert_chain_for_guest_os(Some(generate_random_instance_hash()), 1);
+    let (signing_key, cdi_values, cert_chain_bytes) = create_dice_cert_chain_for_guest_os(
+        Some(generate_random_instance_hash()),
+        1,
+        true, /*normal mode*/
+    );
     let result_init_auth = rpc_session.initAuthentication(
         &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes.clone() },
         Some(&generate_test_vm_instance_id()),
@@ -1415,6 +1235,227 @@ fn authmgr_full_protocol_happy_path_with_hwcrypto() {
 }
 
 #[test]
+fn test_authmgr_authorize_then_connect_without_authenticated_connection() {
+    // Try to invoke `authorizeAndConnectClientToTrustedService` AIDL method without executing
+    // phase 1 of the protocol - expect failure.
+    let rpc_session: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
+        get_authmgr_service_binder_obj(),
+        "Failed to setup a client for the authmgr rpc service."
+    );
+    let (token, _cmd_raw) = get_artifacts_for_pending_client_authorization();
+    let result_client_authz = rpc_session.authorizeAndConnectClientToTrustedService(
+        &get_uuid_str_as_bytes(SAMPLE_UUID),
+        HWCRYPTO_TRUSTED_SERVICE_NAME,
+        &token,
+        &DiceLeafArtifacts {
+            diceLeaf: AidlDiceChainEntry { diceChainEntry: Vec::new() },
+            diceLeafPolicy: DicePolicy { dicePolicy: Vec::new() },
+        },
+    );
+    let expected_err =
+        binder::Status::new_service_specific_error(Error::CONNECTION_NOT_AUTHENTICATED.0, None);
+    assert_eq!(result_client_authz.err(), Some(expected_err));
+}
+
+#[test]
+fn test_authmgr_authorize_then_connect_without_raw_connection() {
+    // Try to invoke `authorizeAndConnectClientToTrustedService` AIDL method after executing
+    // phase 1 of the protocol, but without creating a raw connection for the client
+    // - expect failure.
+    let rpc_session: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
+        get_authmgr_service_binder_obj(),
+        "Failed to setup a client for the authmgr rpc service."
+    );
+    // Create a test DICE chain (with CDI secrets for signing)
+    let (signing_key, cdi_values, cert_chain_bytes) = create_dice_cert_chain_for_guest_os(
+        Some(generate_random_instance_hash()),
+        1,
+        true, /*normal mode*/
+    );
+    let result_init_auth = rpc_session.initAuthentication(
+        &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes.clone() },
+        Some(&generate_test_vm_instance_id()),
+    );
+    let challenge = assert_ok!(result_init_auth, "Failed to invoke initAuthentication.");
+
+    let CompleteAuthArtifacts { signature, dice_policy, .. } = assert_ok!(
+        prepare_artifacts_for_complete_auth(&cert_chain_bytes, &signing_key, challenge),
+        "Falied to get artifacts for complete_auth."
+    );
+
+    //  Invoke step 2 of phase 1 of the protocol
+    let result_complete_auth = rpc_session.completeAuthentication(
+        &SignedConnectionRequest { signedConnectionRequest: signature },
+        &DicePolicy { dicePolicy: dice_policy },
+    );
+    assert_ok!(result_complete_auth);
+
+    let (token, _cmd_raw) = get_artifacts_for_pending_client_authorization();
+
+    // Execute phase 2 of the AuthMgr protocol
+    // Create DICE certificate and a DICE policy for the client
+    let leaf_cert_bytes = create_dice_leaf_cert(&cdi_values, "keymint", 1);
+    let client_policy = assert_ok!(
+        create_dice_policy_for_client(&leaf_cert_bytes),
+        "Failed to create DICE policy for the client."
+    );
+    let result_client_authz = rpc_session.authorizeAndConnectClientToTrustedService(
+        &get_uuid_str_as_bytes(SAMPLE_UUID),
+        HWCRYPTO_TRUSTED_SERVICE_NAME,
+        &token,
+        &DiceLeafArtifacts {
+            diceLeaf: AidlDiceChainEntry { diceChainEntry: leaf_cert_bytes },
+            diceLeafPolicy: DicePolicy { dicePolicy: client_policy },
+        },
+    );
+    let expected_err =
+        binder::Status::new_service_specific_error(Error::NO_CONNECTION_TO_AUTHORIZE.0, None);
+    assert_eq!(result_client_authz.err(), Some(expected_err));
+}
+
+#[test]
+fn test_authmgr_authorize_then_connect_with_non_matching_client_dice_cert_and_policy() {
+    // Try to invoke `authorizeAndConnectClientToTrustedService` AIDL method with a client DICE cert
+    // and policy that do not match - expect failure
+    let rpc_session: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
+        get_authmgr_service_binder_obj(),
+        "Failed to setup a client for the authmgr rpc service."
+    );
+    // Create a test DICE chain (with CDI secrets for signing)
+    let (signing_key, cdi_values, cert_chain_bytes) = create_dice_cert_chain_for_guest_os(
+        Some(generate_random_instance_hash()),
+        1,
+        true, /*normal mode*/
+    );
+    let result_init_auth = rpc_session.initAuthentication(
+        &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes.clone() },
+        Some(&generate_test_vm_instance_id()),
+    );
+    let challenge = assert_ok!(result_init_auth, "Failed to invoke initAuthentication.");
+
+    let CompleteAuthArtifacts { signature, dice_policy, .. } = assert_ok!(
+        prepare_artifacts_for_complete_auth(&cert_chain_bytes, &signing_key, challenge),
+        "Falied to get artifacts for complete_auth."
+    );
+
+    //  Invoke step 2 of phase 1 of the protocol
+    let result_complete_auth = rpc_session.completeAuthentication(
+        &SignedConnectionRequest { signedConnectionRequest: signature },
+        &DicePolicy { dicePolicy: dice_policy },
+    );
+    assert_ok!(result_complete_auth);
+
+    // Connect and send a message indicating the intent to establish a raw connection and send a
+    // token
+    let conn_raw =
+        assert_ok!(Handle::connect(&get_authmgr_port_name()), "Failed to setup a raw connection");
+    let (token, cmd_raw) = get_artifacts_for_pending_client_authorization();
+    assert_ok!(conn_raw.send(&cmd_raw));
+
+    // Execute phase 2 of the AuthMgr protocol
+    // Create DICE certificate and a non-matching DICE policy for the client
+    let leaf_cert_bytes = create_dice_leaf_cert(&cdi_values, "keymint", 1);
+    let leaf_cert_bytes_for_non_matching_policy = create_dice_leaf_cert(&cdi_values, "keymintx", 1);
+    let non_matching_client_policy = assert_ok!(
+        create_dice_policy_for_client(&leaf_cert_bytes_for_non_matching_policy),
+        "Failed to create DICE policy for the client."
+    );
+    let result_client_authz = rpc_session.authorizeAndConnectClientToTrustedService(
+        &get_uuid_str_as_bytes(SAMPLE_UUID),
+        HWCRYPTO_TRUSTED_SERVICE_NAME,
+        &token,
+        &DiceLeafArtifacts {
+            diceLeaf: AidlDiceChainEntry { diceChainEntry: leaf_cert_bytes },
+            diceLeafPolicy: DicePolicy { dicePolicy: non_matching_client_policy },
+        },
+    );
+    let expected_err =
+        binder::Status::new_service_specific_error(Error::DICE_POLICY_MATCHING_FAILED.0, None);
+    assert_eq!(result_client_authz.err(), Some(expected_err));
+}
+
+#[test]
+fn test_authmgr_authorize_then_connect_for_cached_client_with_non_matching_comp_name() {
+    // Invoke `authorizeAndConnectClientToTrustedService` AIDL method as prescribed - expect success
+    // Try to authorize the same client with a change in the component name used - expect failure
+    let rpc_session: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
+        get_authmgr_service_binder_obj(),
+        "Failed to setup a client for the authmgr rpc service."
+    );
+    // Create a test DICE chain (with CDI secrets for signing)
+    let (signing_key, cdi_values, cert_chain_bytes) = create_dice_cert_chain_for_guest_os(
+        Some(generate_random_instance_hash()),
+        1,
+        true, /*normal mode*/
+    );
+    let result_init_auth = rpc_session.initAuthentication(
+        &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes.clone() },
+        Some(&generate_test_vm_instance_id()),
+    );
+    let challenge = assert_ok!(result_init_auth, "Failed to invoke initAuthentication.");
+
+    let CompleteAuthArtifacts { signature, dice_policy, .. } = assert_ok!(
+        prepare_artifacts_for_complete_auth(&cert_chain_bytes, &signing_key, challenge),
+        "Falied to get artifacts for complete_auth."
+    );
+
+    //  Invoke step 2 of phase 1 of the protocol
+    let result_complete_auth = rpc_session.completeAuthentication(
+        &SignedConnectionRequest { signedConnectionRequest: signature },
+        &DicePolicy { dicePolicy: dice_policy },
+    );
+    assert_ok!(result_complete_auth);
+
+    let conn_raw =
+        assert_ok!(Handle::connect(&get_authmgr_port_name()), "Failed to setup a raw connection");
+    let (token, cmd_raw) = get_artifacts_for_pending_client_authorization();
+    assert_ok!(conn_raw.send(&cmd_raw));
+
+    // Execute phase 2 of the AuthMgr protocol
+    // Create DICE certificate and a DICE policy for the client
+    let leaf_cert_bytes = create_dice_leaf_cert(&cdi_values, "keymint", 1);
+    let client_policy = assert_ok!(
+        create_dice_policy_for_client(&leaf_cert_bytes),
+        "Failed to create DICE policy for the client."
+    );
+    let result_client_authz = rpc_session.authorizeAndConnectClientToTrustedService(
+        &get_uuid_str_as_bytes(SAMPLE_UUID),
+        HWCRYPTO_TRUSTED_SERVICE_NAME,
+        &token,
+        &DiceLeafArtifacts {
+            diceLeaf: AidlDiceChainEntry { diceChainEntry: leaf_cert_bytes },
+            diceLeafPolicy: DicePolicy { dicePolicy: client_policy },
+        },
+    );
+    assert_ok!(result_client_authz);
+
+    let conn_raw =
+        assert_ok!(Handle::connect(&get_authmgr_port_name()), "Failed to setup a raw connection");
+    let (token, cmd_raw) = get_artifacts_for_pending_client_authorization();
+    assert_ok!(conn_raw.send(&cmd_raw));
+
+    // Execute phase 2 of the AuthMgr protocol again
+    // Create DICE certificate and a DICE policy for the client with a different component name
+    let non_matching_leaf_cert_bytes = create_dice_leaf_cert(&cdi_values, "keymintx", 1);
+    let non_matching_client_policy = assert_ok!(
+        create_dice_policy_for_client(&non_matching_leaf_cert_bytes),
+        "Failed to create DICE policy for the client."
+    );
+    let result_client_authz_2 = rpc_session.authorizeAndConnectClientToTrustedService(
+        &get_uuid_str_as_bytes(SAMPLE_UUID),
+        HWCRYPTO_TRUSTED_SERVICE_NAME,
+        &token,
+        &DiceLeafArtifacts {
+            diceLeaf: AidlDiceChainEntry { diceChainEntry: non_matching_leaf_cert_bytes },
+            diceLeafPolicy: DicePolicy { dicePolicy: non_matching_client_policy },
+        },
+    );
+    let expected_err =
+        binder::Status::new_service_specific_error(Error::DICE_POLICY_MATCHING_FAILED.0, None);
+    assert_eq!(result_client_authz_2.err(), Some(expected_err));
+}
+
+#[test]
 fn test_authmgr_duplicate_init_auth_attempts_preserve_first_attempt() {
     // Test the IAuthMgrAuthorization AIDL interface:
     // The first connection completes initAuthentication. The second connection, with the same
@@ -1424,20 +1465,17 @@ fn test_authmgr_duplicate_init_auth_attempts_preserve_first_attempt() {
     // This test is added to make sure that b/420920847 is fixed.
 
     // Connect and send message indicating the intent to connect to the RPC service
-    let conn_rpc_1 =
-        assert_ok!(Handle::connect(&get_authmgr_port_name()), "Failed to connect to AuthMgr BE.");
-    let cmd_rpc = AuthMgrMessage(vec![CMD_RPC]);
-    assert_ok!(conn_rpc_1.send(&cmd_rpc), "Failed to send the command requesting RPC service.");
-    let fd_1 = conn_rpc_1.into_raw_fd();
-    let rpc_session_1 = RpcSession::new();
     let rpc_session_1: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
-        rpc_session_1.setup_preconnected_client(move || { Some(fd_1) }),
-        "Failed to setup pre-connected client for the authmgr rpc service."
+        get_authmgr_service_binder_obj(),
+        "Failed to setup a client for the authmgr rpc service."
     );
 
     // Create a test DICE chain (with CDI secrets for signing)
-    let (signing_key, _cdi_values, cert_chain_1) =
-        create_dice_cert_chain_for_guest_os(Some(generate_random_instance_hash()), 1);
+    let (signing_key, _cdi_values, cert_chain_1) = create_dice_cert_chain_for_guest_os(
+        Some(generate_random_instance_hash()),
+        1,
+        true, /*normal mode*/
+    );
     let result_init_auth_1 = rpc_session_1.initAuthentication(
         &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_1.clone() },
         Some(&generate_test_vm_instance_id()),
@@ -1447,21 +1485,14 @@ fn test_authmgr_duplicate_init_auth_attempts_preserve_first_attempt() {
     {
         // Adding the second connection in a separate scope to force the connection to drop at the
         // end of the scope
-        let conn_rpc_2 = assert_ok!(
-            Handle::connect(&get_authmgr_port_name()),
-            "Failed to connect to AuthMgr BE."
-        );
-        assert_ok!(conn_rpc_2.send(&cmd_rpc), "Failed to send the command requesting RPC service.");
-        let fd_2 = conn_rpc_2.into_raw_fd();
-        let rpc_session_2 = RpcSession::new();
         let rpc_session_2: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
-            rpc_session_2.setup_preconnected_client(move || { Some(fd_2) }),
-            "Failed to setup pre-connected client for the authmgr rpc service."
+            get_authmgr_service_binder_obj(),
+            "Failed to setup a client for the authmgr rpc service."
         );
 
         // Create a test DICE chain (with CDI secrets for signing)
         let (_signing_key, _cdi_values, cert_chain_2) =
-            create_dice_cert_chain_for_guest_os(None, 1);
+            create_dice_cert_chain_for_guest_os(None, 1, true /*normal mode*/);
         let result_init_auth_2 = rpc_session_2.initAuthentication(
             &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_2.clone() },
             Some(&generate_test_vm_instance_id()),
@@ -1494,19 +1525,16 @@ fn test_authmgr_duplicate_auth_attempts_preserve_authenticated_connection() {
     // error. The first connection which has completed authentication should be able to continue
     // with authorizing clients. This test is added to make sure that b/420920847 is fixed.
 
-    let conn_rpc =
-        assert_ok!(Handle::connect(&get_authmgr_port_name()), "Failed to connect to AuthMgr BE.");
-    let cmd_rpc = AuthMgrMessage(vec![CMD_RPC]);
-    assert_ok!(conn_rpc.send(&cmd_rpc), "Failed to send the command requesting RPC service.");
-    let fd_1 = conn_rpc.into_raw_fd();
-    let rpc_session = RpcSession::new();
     let rpc_session: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
-        rpc_session.setup_preconnected_client(move || { Some(fd_1) }),
-        "Failed to setup pre-connected client for the authmgr rpc service."
+        get_authmgr_service_binder_obj(),
+        "Failed to setup a client for the authmgr rpc service."
     );
     // Create a test DICE chain (with CDI secrets for signing)
-    let (signing_key, cdi_values, cert_chain_bytes) =
-        create_dice_cert_chain_for_guest_os(Some(generate_random_instance_hash()), 1);
+    let (signing_key, cdi_values, cert_chain_bytes) = create_dice_cert_chain_for_guest_os(
+        Some(generate_random_instance_hash()),
+        1,
+        true, /*normal mode*/
+    );
     let result_init_auth = rpc_session.initAuthentication(
         &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes.clone() },
         Some(&generate_test_vm_instance_id()),
@@ -1525,20 +1553,13 @@ fn test_authmgr_duplicate_auth_attempts_preserve_authenticated_connection() {
     );
     assert_ok!(result_complete_auth);
     {
-        let conn_rpc_2 = assert_ok!(
-            Handle::connect(&get_authmgr_port_name()),
-            "Failed to connect to AuthMgr BE."
-        );
-        assert_ok!(conn_rpc_2.send(&cmd_rpc), "Failed to send the command requesting RPC service.");
-        let fd_2 = conn_rpc_2.into_raw_fd();
-        let rpc_session_2 = RpcSession::new();
         let rpc_session_2: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
-            rpc_session_2.setup_preconnected_client(move || { Some(fd_2) }),
-            "Failed to setup pre-connected client for the authmgr rpc service."
+            get_authmgr_service_binder_obj(),
+            "Failed to setup a client for the authmgr rpc service."
         );
         // Create a test DICE chain (with CDI secrets for signing)
         let (_signing_key, _cdi_values, cert_chain_2) =
-            create_dice_cert_chain_for_guest_os(None, 1);
+            create_dice_cert_chain_for_guest_os(None, 1, true /*normal mode*/);
         let result_init_auth_2 = rpc_session_2.initAuthentication(
             &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_2.clone() },
             Some(&generate_test_vm_instance_id()),
@@ -1585,19 +1606,16 @@ fn test_authmgr_duplicated_auth_attempts_preserve_pending_authorization() {
     // connection that is pending authorization.
     // This test is added to make sure that b/420920847 is fixed.
 
-    let conn_rpc =
-        assert_ok!(Handle::connect(&get_authmgr_port_name()), "Failed to connect to AuthMgr BE.");
-    let cmd_rpc = AuthMgrMessage(vec![CMD_RPC]);
-    assert_ok!(conn_rpc.send(&cmd_rpc), "Failed to send the command requesting RPC service.");
-    let fd_1 = conn_rpc.into_raw_fd();
-    let rpc_session = RpcSession::new();
     let rpc_session: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
-        rpc_session.setup_preconnected_client(move || { Some(fd_1) }),
-        "Failed to setup pre-connected client for the authmgr rpc service."
+        get_authmgr_service_binder_obj(),
+        "Failed to setup a client for the authmgr rpc service."
     );
     // Create a test DICE chain (with CDI secrets for signing)
-    let (signing_key, cdi_values, cert_chain_bytes) =
-        create_dice_cert_chain_for_guest_os(Some(generate_random_instance_hash()), 1);
+    let (signing_key, cdi_values, cert_chain_bytes) = create_dice_cert_chain_for_guest_os(
+        Some(generate_random_instance_hash()),
+        1,
+        true, /*normal mode*/
+    );
     let result_init_auth = rpc_session.initAuthentication(
         &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes.clone() },
         Some(&generate_test_vm_instance_id()),
@@ -1624,20 +1642,13 @@ fn test_authmgr_duplicated_auth_attempts_preserve_pending_authorization() {
     assert_ok!(conn_raw.send(&cmd_raw));
 
     {
-        let conn_rpc_2 = assert_ok!(
-            Handle::connect(&get_authmgr_port_name()),
-            "Failed to connect to AuthMgr BE."
-        );
-        assert_ok!(conn_rpc_2.send(&cmd_rpc), "Failed to send the command requesting RPC service.");
-        let fd_2 = conn_rpc_2.into_raw_fd();
-        let rpc_session_2 = RpcSession::new();
         let rpc_session_2: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
-            rpc_session_2.setup_preconnected_client(move || { Some(fd_2) }),
-            "Failed to setup pre-connected client for the authmgr rpc service."
+            get_authmgr_service_binder_obj(),
+            "Failed to setup a client for the authmgr rpc service."
         );
         // Create a test DICE chain (with CDI secrets for signing)
         let (_signing_key, _cdi_values, cert_chain_2) =
-            create_dice_cert_chain_for_guest_os(None, 1);
+            create_dice_cert_chain_for_guest_os(None, 1, true /*normal mode*/);
         let result_init_auth_2 = rpc_session_2.initAuthentication(
             &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_2.clone() },
             Some(&generate_test_vm_instance_id()),
@@ -1676,19 +1687,16 @@ fn test_authmgr_duplicated_auth_attempts_preserve_authorized_client() {
     // and the trusted service should be able to retrieve the client's DICE artifacts held in
     // AuthMgr-BE's in-memory storage. This test is added to make sure that b/420920847 is fixed.
 
-    let conn_rpc =
-        assert_ok!(Handle::connect(&get_authmgr_port_name()), "Failed to connect to AuthMgr BE.");
-    let cmd_rpc = AuthMgrMessage(vec![CMD_RPC]);
-    assert_ok!(conn_rpc.send(&cmd_rpc), "Failed to send the command requesting RPC service.");
-    let fd_1 = conn_rpc.into_raw_fd();
-    let rpc_session = RpcSession::new();
     let rpc_session: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
-        rpc_session.setup_preconnected_client(move || { Some(fd_1) }),
-        "Failed to setup pre-connected client for the authmgr rpc service."
+        get_authmgr_service_binder_obj(),
+        "Failed to setup a client for the authmgr rpc service."
     );
     // Create a test DICE chain (with CDI secrets for signing)
-    let (signing_key, cdi_values, cert_chain_bytes) =
-        create_dice_cert_chain_for_guest_os(Some(generate_random_instance_hash()), 1);
+    let (signing_key, cdi_values, cert_chain_bytes) = create_dice_cert_chain_for_guest_os(
+        Some(generate_random_instance_hash()),
+        1,
+        true, /*normal mode*/
+    );
     let result_init_auth = rpc_session.initAuthentication(
         &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_bytes.clone() },
         Some(&generate_test_vm_instance_id()),
@@ -1746,20 +1754,13 @@ fn test_authmgr_duplicated_auth_attempts_preserve_authorized_client() {
     );
     let _result = assert_ok!(trusted_service_rpc_session.getCurrentDicePolicy());
     {
-        let conn_rpc_2 = assert_ok!(
-            Handle::connect(&get_authmgr_port_name()),
-            "Failed to connect to AuthMgr BE."
-        );
-        assert_ok!(conn_rpc_2.send(&cmd_rpc), "Failed to send the command requesting RPC service.");
-        let fd_2 = conn_rpc_2.into_raw_fd();
-        let rpc_session_2 = RpcSession::new();
         let rpc_session_2: Strong<dyn IAuthMgrAuthorization> = assert_ok!(
-            rpc_session_2.setup_preconnected_client(move || { Some(fd_2) }),
-            "Failed to setup pre-connected client for the authmgr rpc service."
+            get_authmgr_service_binder_obj(),
+            "Failed to setup a client for the authmgr rpc service."
         );
         // Create a test DICE chain (with CDI secrets for signing)
         let (_signing_key, _cdi_values, cert_chain_2) =
-            create_dice_cert_chain_for_guest_os(None, 1);
+            create_dice_cert_chain_for_guest_os(None, 1, true /*normal mode*/);
         let result_init_auth_2 = rpc_session_2.initAuthentication(
             &ExplicitKeyDiceCertChain { diceCertChain: cert_chain_2.clone() },
             Some(&generate_test_vm_instance_id()),
@@ -1856,13 +1857,13 @@ fn build_conn_req(challenge: Challenge) -> ConnectionRequest {
 
 // A helper function to create an encoded DICE policy for the client, given the client certificate
 fn create_dice_policy_for_client(client_cert_bytes: &[u8]) -> Result<Vec<u8>, TipcError> {
-    let client_constraint_spec_km = get_constraint_spec_for_static_trusty_ta();
+    let client_constraint_spec = get_constraint_spec_for_static_trusty_ta();
     let client_cert = DiceChainEntry::from_slice(&client_cert_bytes).map_err(|e| {
         log::error!("Failed to decode the client cert: {:?}", e);
         TipcError::UnknownError
     })?;
     let client_policy =
-        policy_for_dice_node(&client_cert, client_constraint_spec_km).map_err(|e| {
+        policy_for_dice_node(&client_cert, client_constraint_spec).map_err(|e| {
             log::error!("Failed to create a DICE policy for the client cert: {:?}", e);
             TipcError::UnknownError
         })?;
@@ -1905,4 +1906,17 @@ fn get_self_ffa_vm_id() -> TransportID {
     };
 
     self_vm_id
+}
+
+// A helper function to retrieve  a binder object for IAuthMgrAuthorization
+fn get_authmgr_service_binder_obj() -> Result<Strong<dyn IAuthMgrAuthorization>, TipcError> {
+    // Connect and send message indicating the intent to connect to the RPC service
+    let conn_rpc = Handle::connect(&get_authmgr_port_name())?;
+    let cmd_rpc = AuthMgrMessage(vec![CMD_RPC]);
+    conn_rpc.send(&cmd_rpc)?;
+    let fd = conn_rpc.into_raw_fd();
+
+    let cb = || Some(fd);
+    let rpc_session = RpcSession::new();
+    rpc_session.setup_preconnected_client(cb).map_err(|_| TipcError::UnknownError)
 }
