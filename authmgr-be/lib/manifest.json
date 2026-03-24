@@ -2,7 +2,7 @@
     "app_name": "authmgr_be_lib",
     "uuid": "1c966e25-7729-4122-8fb6-ccd2b612430c",
     "min_heap": 114688,
-    "min_stack": 32768,
+    "min_stack": 40960,
     "auxvals": [
         "self_peer_ids"
     ]
