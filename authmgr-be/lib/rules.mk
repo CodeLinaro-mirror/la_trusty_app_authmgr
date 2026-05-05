@@ -22,6 +22,7 @@ MANIFEST := $(LOCAL_DIR)/manifest.json
 MODULE_SRCS += \
 	$(LOCAL_DIR)/src/lib.rs \
 
+MODULE_RUST_EDITION := 2021
 MODULE_CRATE_NAME := authmgr_be_lib
 
 MODULE_LIBRARY_DEPS += \
