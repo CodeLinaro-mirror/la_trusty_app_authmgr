@@ -23,7 +23,7 @@ use android_hardware_security_see_authmgr::aidl::android::hardware::security::se
     IAuthMgrAuthorization::IAuthMgrAuthorization, SignedConnectionRequest::SignedConnectionRequest,
 };
 use android_hardware_security_see_hwcrypto::aidl::android::hardware::security::see::hwcrypto::IHwCryptoKey::IHwCryptoKey;
-use authgraph_boringssl::{BoringEcDsa, BoringRng};
+use crate::crypto::{BsslEcDsa as BoringEcDsa, BsslRng as BoringRng};
 use authgraph_core::key::{CertChain, DiceChainEntry, EcSignKey};
 use authgraph_core::traits::Rng;
 use authgraph_core_test::{
