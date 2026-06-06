@@ -16,13 +16,13 @@
 
 //! Entry point to the AuthMgr BE TA library
 
+#[cfg(test)]
+mod authmgr_be_tests;
 mod authorization_service;
 mod dice_policy_matching_service;
 pub mod dice_policy_matching_service_client;
 mod handover_service;
 pub mod server;
-#[cfg(test)]
-mod tests;
 
 pub use handover_service::default_handover_port_config;
 pub use handover_service::HandoverService;

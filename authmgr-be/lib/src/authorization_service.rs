@@ -15,6 +15,7 @@
  */
 
 //! The implementation of the `IAuthMgrAuthorization` AIDL interface.
+#![allow(dead_code)]
 use android_hardware_security_see_authmgr::aidl::android::hardware::security::see::authmgr::{
     DiceLeafArtifacts::DiceLeafArtifacts,
     DicePolicy::DicePolicy,
@@ -23,7 +24,6 @@ use android_hardware_security_see_authmgr::aidl::android::hardware::security::se
     SignedConnectionRequest::SignedConnectionRequest,
 };
 use android_hardware_security_see_authmgr::binder;
-use authgraph_core::key::{CertChain, InstanceIdentifier};
 use authmgr_be::{
     am_err,
     authorization::AuthMgrBE,
@@ -31,25 +31,24 @@ use authmgr_be::{
     error::{Error, ErrorCode},
     traits::{Device, RawConnection, RpcConnection},
 };
-use authmgr_be_impl::mock_storage::MockPersistentStorage;
+use authmgr_be_storage_impl::{ISecureStorage, SecureStorage, DEFAULT_SECURE_STORAGE_SERVICE_NAME};
 use authmgr_common::{
-    signed_connection_request::{
-        Challenge, TransportID, TEMP_AUTHMGR_BE_TRANSPORT_ID, TEMP_AUTHMGR_FE_TRANSPORT_ID,
-    },
+    signed_connection_request::{Challenge, TransportID, AUTHMGR_BE_TRANSPORT_ID},
     Token,
 };
 use authmgr_handover_aidl::aidl::android::trusty::handover::ITrustedServicesHandover::ITrustedServicesHandover;
 use binder::ParcelFileDescriptor;
 use binder::SpIBinder;
 use binder::Strong;
-use log::{error, info};
+use log::{debug, error, info};
 use rpcbinder::{FileDescriptorTransportMode, RpcSession};
-use service_manager::{service_name_to_trusty_c_port, HANDOVER_SERVICE_PREFIX};
+use service_manager::{service_name_to_trusty_c_port, wait_for_interface, HANDOVER_SERVICE_PREFIX};
 use std::os::fd::FromRawFd;
 use std::os::fd::OwnedFd;
 use std::sync::Arc;
 use std::sync::Mutex;
-use tipc::Handle;
+use system_state::{ProvisioningAllowedFlagValues, SystemState, SystemStateFlag};
+use tipc::{ClientIdentifier, Handle};
 
 /// Represents a per-session RPC binder object which implements the `IAuthMgrAuthorization`
 /// interface. This encapsulates the connection information as well as the global state of the
@@ -68,23 +67,40 @@ pub struct AuthMgrAuthorizationRPCService {
 impl binder::Interface for AuthMgrAuthorizationRPCService {}
 
 impl AuthMgrAuthorizationRPCService {
-    // TODO: b/392905377. Expect transport id (i.e. VM-ID) to be passed into this method
     pub fn new_authorization_session(
+        client_id: ClientIdentifier,
         global_state: Arc<Mutex<AuthMgrGlobalState>>,
     ) -> Option<SpIBinder> {
+        let vm_id = match client_id.try_ffa_vm_id() {
+            Ok(vm_id) => vm_id,
+            Err(e) => {
+                error!(
+                    "could not retrieve ffa vm-id from the given client identifier: {:?},
+                 due to: {:?}",
+                    client_id, e
+                );
+                return None;
+            }
+        };
+        debug!("Accepted AuthMgr BE RPC connection from vm_id: {vm_id:?}.");
+
         let connection_information =
-            RpcConnectionInformation::new(TEMP_AUTHMGR_FE_TRANSPORT_ID, ConnectionAuthState::None);
+            RpcConnectionInformation::new(vm_id, ConnectionAuthState::None);
         let authmgr_authorization = AuthMgrAuthorizationRPCService {
             global_state,
             connection_information: Arc::new(Mutex::new(connection_information)),
         };
-        Some(
-            BnAuthMgrAuthorization::new_binder(
-                authmgr_authorization,
-                binder::BinderFeatures::default(),
-            )
-            .as_binder(),
-        )
+        let authmgr_authorization_binder = BnAuthMgrAuthorization::new_binder(
+            authmgr_authorization,
+            binder::BinderFeatures::default(),
+        );
+        trusted_hal_stability_ext::add_trusted_hal_extension::<
+            dyn IAuthMgrAuthorization,
+            BnAuthMgrAuthorization,
+        >(&authmgr_authorization_binder)
+        .ok()?;
+
+        Some(authmgr_authorization_binder.as_binder())
     }
 }
 
@@ -96,7 +112,7 @@ impl Drop for AuthMgrAuthorizationRPCService {
             .authmgr_core
             .clear_cache_upon_main_connection_close(&mut *connection_info)
             .map_err(|e| {
-                error!("Failed to clear cache: {:?}", e);
+                error!("Failed to clear cache: {e:?}");
                 errcode_to_binder_err(e.0)
             });
     }
@@ -114,7 +130,7 @@ impl IAuthMgrAuthorization for AuthMgrAuthorizationRPCService {
             .authmgr_core
             .init_authentication(&mut *connection_info, &dice_cert_chain.diceCertChain, instance_id)
             .map_err(|e| {
-                error!("Failed step 1 of phase 1: {:?}", e);
+                error!("Failed step 1 of phase 1: {e:?}");
                 errcode_to_binder_err(e.0)
             })
     }
@@ -134,7 +150,7 @@ impl IAuthMgrAuthorization for AuthMgrAuthorizationRPCService {
                 &dice_policy.dicePolicy,
             )
             .map_err(|e| {
-                error!("Failed step 2 of phase 1: {:?}", e);
+                error!("Failed step 2 of phase 1: {e:?}");
                 errcode_to_binder_err(e.0)
             })
     }
@@ -165,7 +181,7 @@ impl IAuthMgrAuthorization for AuthMgrAuthorizationRPCService {
                 );
             })
             .map_err(|e| {
-                error!("Failed step 2 of phase 1: {:?}", e);
+                error!("Failed step 2 of phase 1: {e:?}");
                 errcode_to_binder_err(e.0)
             })
     }
@@ -200,7 +216,7 @@ impl AuthMgrGlobalState {
         let authmgr_core = AuthMgrBE::new(
             authmgr_be_impl::crypto_trait_impls(),
             Box::new(DeviceInformation::new()?),
-            Box::new(MockPersistentStorage::new()),
+            Box::new(SecureStorage::new(&get_secure_storage_binder()?)?),
             memory_limits,
         )?;
 
@@ -275,15 +291,8 @@ impl DeviceInformation {
 
 impl Device for DeviceInformation {
     fn get_self_transport_id(&self) -> Result<TransportID, Error> {
-        // TODO: b/392905377. This is temporary, until we can integrate the transport ID from FFA.
-        Ok(TEMP_AUTHMGR_BE_TRANSPORT_ID)
-    }
-
-    fn is_persistent_instance(&self, _instance_id: &InstanceIdentifier) -> Result<bool, Error> {
-        // TODO: 399707150
-        // In the scope of Android 16, we support only persistent instances created in the factory.
-        // Therefore, we can simply return true here.
-        Ok(true)
+        // Current authmgr protocol only supports a single hardcoded transport id
+        Ok(AUTHMGR_BE_TRANSPORT_ID)
     }
 
     fn handover_client_connection(
@@ -327,12 +336,37 @@ impl Device for DeviceInformation {
         Ok(())
     }
 
-    fn is_persistent_instance_creation_allowed(
-        &self,
-        _instance_id: &InstanceIdentifier,
-        _dice_chain: &CertChain,
-    ) -> Result<bool, Error> {
-        // TODO: b/400116782. Check the system state and return true if the device is in factory
-        Ok(true)
+    /// Return true if TEE  is in the factory provisioning stage.
+    fn is_factory_provisioning_allowed(&self) -> Result<bool, Error> {
+        let system_state = SystemState::try_connect().map_err(|e| {
+            am_err!(
+                InternalError,
+                "Failed to connect to the system state server to retrieve provisioning state: {:?}",
+                e
+            )
+        })?;
+        let flag: ProvisioningAllowedFlagValues = system_state
+            .get_flag(SystemStateFlag::ProvisioningAllowed)
+            .map_err(|e| {
+                am_err!(
+                    InternalError,
+                    "Failed to retrieve provisioning allowed system state flag: {:?}",
+                    e
+                )
+            })?
+            .try_into()
+            .map_err(|_e| {
+                am_err!(
+                    InternalError,
+                    "Failed to convert system state flag into provisioning allowed flag values"
+                )
+            })?;
+        Ok(matches!(flag, ProvisioningAllowedFlagValues::ProvisioningAllowed))
     }
+}
+
+fn get_secure_storage_binder() -> Result<Strong<dyn ISecureStorage>, Error> {
+    let storage_binder = wait_for_interface(DEFAULT_SECURE_STORAGE_SERVICE_NAME)
+        .map_err(|e| am_err!(InternalError, "error in obtaining the storage binder: {:?}", e))?;
+    Ok(storage_binder)
 }

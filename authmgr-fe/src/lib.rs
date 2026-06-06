@@ -14,6 +14,10 @@
  * limitations under the License.
  */
 
+mod sys {
+    include!(env!("BINDGEN_INC_FILE"));
+}
+
 mod accessor;
 mod authorization;
 mod error;
@@ -33,28 +37,28 @@ use dice_handover::get_dice_handover;
 use hwbcc::srv::HwBccService;
 use pvmdice::{PvmDice, PvmDiceThreadSafe};
 use rpcbinder::RpcServer;
-use std::ffi::CStr;
+use service_manager::get_supported_vintf_services;
 use std::sync::{Arc, Mutex};
 use tipc::{service_dispatcher, Manager, PortCfg};
 use tipc::{ClientIdentifier, Uuid};
 
 pub use accessor::{AuthMgrAccessor, SecurityConfig};
 
+#[cfg(feature = "authmgrfe_accessor_devicestate")]
+const DEVICE_STATE_SERVICE_NAME: &str =
+    "android.hardware.security.see.devicestate.IDeviceState/default";
+#[cfg(feature = "authmgrfe_accessor_hwcrypto")]
+const HWCRYPTO_SERVICE_NAME: &str = "android.hardware.security.see.hwcrypto.IHwCryptoKey/default";
+#[cfg(feature = "authmgrfe_accessor_storage")]
 const SECURE_STORAGE_SERVICE_NAME: &str =
     "android.hardware.security.see.storage.ISecureStorage/default";
-const SECURE_STORAGE_TARGET_PORT: &CStr = c"com.android.hardware.security.see.storage";
-const HWKEY_SERVICE_NAME: &str = "android.hardware.security.see.hwcrypto.IHwCryptoKey/default";
-const HWKEY_TARGET_PORT: &CStr = c"com.android.trusty.rust.hwcryptohal.V1";
-const HELLO_WORLD_SERVICE: &str = "android.hardware.security.IHelloWorld/default";
 
 const HWBCC_PORT: &str = "com.android.trusty.hwbcc";
 
-// The IHelloWorld service only exists in secure mode as its purpose is to test
-// the e2e AuthMgr protocol.
-#[cfg(not(feature = "authmgrfe_mode_insecure"))]
-const PORT_COUNT: usize = 4;
-#[cfg(feature = "authmgrfe_mode_insecure")]
-const PORT_COUNT: usize = 3;
+const PORT_COUNT: usize = 1
+    + if cfg!(feature = "authmgrfe_accessor_storage") { 1 } else { 0 }
+    + if cfg!(feature = "authmgrfe_accessor_hwcrypto") { 1 } else { 0 }
+    + if cfg!(feature = "authmgrfe_accessor_devicestate") { 1 } else { 0 };
 
 const CONNECTION_COUNT: usize = 6;
 
@@ -115,6 +119,45 @@ fn add_accessor_to_authmgr_dispatcher(
     Ok(())
 }
 
+fn add_accessors_to_dispatcher(
+    dispatcher: &mut AuthMgrFeDispatcher<PORT_COUNT>,
+    pvmdice: Arc<Mutex<PvmDice>>,
+) -> Result<(), AuthMgrFeTrustyError> {
+    let authmgr = Arc::new(Mutex::new(get_authmgr_fe()?));
+    if cfg!(feature = "authmgrfe_lazy_phase_1") {
+        log::info!(
+            "authmgr protocol phase 1 deferred because lazy pVM authentication was configured."
+        );
+    } else {
+        authenticate_pvm(&mut authmgr.lock().unwrap(), &pvmdice.lock().unwrap())?;
+    }
+
+    let trusted_hal_service_names = [
+        #[cfg(feature = "authmgrfe_accessor_devicestate")]
+        DEVICE_STATE_SERVICE_NAME,
+        #[cfg(feature = "authmgrfe_accessor_hwcrypto")]
+        HWCRYPTO_SERVICE_NAME,
+        #[cfg(feature = "authmgrfe_accessor_storage")]
+        SECURE_STORAGE_SERVICE_NAME,
+    ];
+
+    get_supported_vintf_services()
+        .iter()
+        .filter(|&service_name| trusted_hal_service_names.contains(service_name))
+        .try_for_each(|&service_name| {
+            add_accessor_to_authmgr_dispatcher(
+                dispatcher,
+                service_name,
+                SecurityConfig::Secure {
+                    authmgr: Arc::clone(&authmgr),
+                    pvmdice: Arc::clone(&pvmdice),
+                },
+            )
+        })?;
+
+    Ok(())
+}
+
 pub fn init_and_start_loop() -> Result<(), AuthMgrFeTrustyError> {
     let mut dispatcher = AuthMgrFeDispatcher::<PORT_COUNT>::new()?;
 
@@ -132,46 +175,12 @@ pub fn init_and_start_loop() -> Result<(), AuthMgrFeTrustyError> {
 
     dispatcher.add_service(Rc::new(pvmdice_service), pvmdice_port_cfg)?;
 
-    if cfg!(feature = "authmgrfe_mode_insecure") {
-        let _ = add_accessor_to_authmgr_dispatcher(
-            &mut dispatcher,
-            SECURE_STORAGE_SERVICE_NAME,
-            SecurityConfig::Insecure { target_port: SECURE_STORAGE_TARGET_PORT },
-        )?;
-
-        let _ = add_accessor_to_authmgr_dispatcher(
-            &mut dispatcher,
-            HWKEY_SERVICE_NAME,
-            SecurityConfig::Insecure { target_port: HWKEY_TARGET_PORT },
-        )?;
-    } else {
-        let authmgr = Arc::new(Mutex::new(get_authmgr_fe()?));
-
-        if cfg!(feature = "authmgrfe_lazy_phase_1") {
-            log::info!(
-                "authmgr protocol phase 1 deferred because lazy pVM authentication was configured."
-            );
-        } else {
-            authenticate_pvm(&mut authmgr.lock().unwrap(), &pvmdice.lock().unwrap())?;
-        }
-
-        let _ = add_accessor_to_authmgr_dispatcher(
-            &mut dispatcher,
-            SECURE_STORAGE_SERVICE_NAME,
-            SecurityConfig::Secure { authmgr: Arc::clone(&authmgr), pvmdice: Arc::clone(&pvmdice) },
-        )?;
-
-        let _ = add_accessor_to_authmgr_dispatcher(
-            &mut dispatcher,
-            HWKEY_SERVICE_NAME,
-            SecurityConfig::Secure { authmgr: Arc::clone(&authmgr), pvmdice: Arc::clone(&pvmdice) },
-        )?;
-
-        let _ = add_accessor_to_authmgr_dispatcher(
-            &mut dispatcher,
-            HELLO_WORLD_SERVICE,
-            SecurityConfig::Secure { authmgr: Arc::clone(&authmgr), pvmdice: Arc::clone(&pvmdice) },
-        )?;
+    if cfg!(any(
+        feature = "authmgrfe_accessor_storage",
+        feature = "authmgrfe_accessor_hwcrypto",
+        feature = "authmgrfe_accessor_devicestate"
+    )) {
+        add_accessors_to_dispatcher(&mut dispatcher, pvmdice)?;
     }
 
     log::info!("Starting authmgr-fe event loop");
@@ -183,35 +192,42 @@ pub fn init_and_start_loop() -> Result<(), AuthMgrFeTrustyError> {
         .run_event_loop()?)
 }
 
-// Since tests are compiled conditionally, it's expected that
-// some imports are unused for certain builds.
-#[allow(unused_imports)]
+#[cfg(any(
+    feature = "authmgrfe_accessor_devicestate",
+    feature = "authmgrfe_accessor_hwcrypto",
+    feature = "authmgrfe_accessor_devicestate"
+))]
 #[cfg(test)]
-mod tests {
+mod authgmgr_fe_tests {
     use super::*;
     use binder::IBinder;
     use service_manager::*;
     use test::*;
+    #[cfg(feature = "authmgrfe_accessor_storage")]
+    use android_hardware_security_see_storage::aidl::android::hardware::security::see::storage::ISecureStorage::ISecureStorage;
+    #[cfg(feature = "authmgrfe_accessor_hwcrypto")]
     use android_hardware_security_see_hwcrypto::aidl::android::hardware::security::see::hwcrypto::IHwCryptoKey::IHwCryptoKey;
-    use hello_world_trusted_aidl::aidl::android::trusty::trustedhal::IHelloWorld::IHelloWorld;
 
-    test::init!();
-
-    #[cfg(feature = "authmgrfe_mode_insecure")]
+    #[cfg(feature = "authmgrfe_accessor_hwcrypto")]
     #[test]
-    fn test_get_hwcrypto_binder_insecure_mode() {
+    fn test_get_hwcrypto_binder() {
         let hwcrypto: binder::Strong<dyn IHwCryptoKey> =
-            assert_ok!(wait_for_interface(HWKEY_SERVICE_NAME));
+            assert_ok!(wait_for_interface(HWCRYPTO_SERVICE_NAME));
 
         assert_ok!(hwcrypto.as_binder().ping_binder());
     }
 
-    #[cfg(not(feature = "authmgrfe_mode_insecure"))]
+    #[cfg(feature = "authmgrfe_accessor_storage")]
     #[test]
-    fn test_get_hello_world() {
-        let hello: binder::Strong<dyn IHelloWorld> =
-            assert_ok!(wait_for_interface(HELLO_WORLD_SERVICE));
+    fn test_get_secure_storage_binder() {
+        let ss: binder::Strong<dyn ISecureStorage> =
+            assert_ok!(wait_for_interface(SECURE_STORAGE_SERVICE_NAME));
 
-        assert_ok!(hello.as_binder().ping_binder());
+        assert_ok!(ss.as_binder().ping_binder());
     }
+}
+
+#[cfg(test)]
+mod tests {
+    test::init!();
 }
