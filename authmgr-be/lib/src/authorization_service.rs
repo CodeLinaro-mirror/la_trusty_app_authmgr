@@ -214,7 +214,7 @@ impl AuthMgrGlobalState {
         let memory_limits = MemoryLimits::default();
 
         let authmgr_core = AuthMgrBE::new(
-            authmgr_be_impl::crypto_trait_impls(),
+            crate::crypto::trusty_crypto_impls(),
             Box::new(DeviceInformation::new()?),
             Box::new(SecureStorage::new(&get_secure_storage_binder()?)?),
             memory_limits,

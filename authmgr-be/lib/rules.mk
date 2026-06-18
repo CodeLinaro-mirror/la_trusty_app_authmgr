@@ -29,16 +29,16 @@ MODULE_LIBRARY_DEPS += \
 	frameworks/native/libs/binder/trusty/rust \
 	frameworks/native/libs/binder/trusty/rust/binder_rpc_server \
 	frameworks/native/libs/binder/trusty/rust/rpcbinder \
+	packages/modules/Virtualization/libs/cborutil \
 	trusty/kernel/lib/shared/peer_id \
 	trusty/user/base/interface/authmgr/rust \
 	trusty/user/app/sample/hwcryptohal/aidl/rust  \
 	trusty/user/base/interface/authmgr-dice-policy-matching/aidl \
 	trusty/user/base/interface/authmgr-handover/aidl \
-	trusty/user/base/lib/authgraph-rust/boringssl \
+	trusty/user/base/lib/bssl-crypto-rust \
 	trusty/user/base/lib/authgraph-rust/core \
 	trusty/user/base/lib/authgraph-rust/tests \
 	trusty/user/base/lib/authmgr-be-rust \
-	trusty/user/base/lib/authmgr-be-impl-rust \
 	trusty/user/base/lib/authmgr-be-storage-impl-rust \
 	trusty/user/base/lib/authmgr-common-rust \
 	trusty/user/base/lib/authmgr-common-util-rust \
