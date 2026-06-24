@@ -20,6 +20,7 @@ mod sys {
 
 mod accessor;
 mod authorization;
+mod dice_service;
 mod error;
 
 #[cfg(not(feature = "authmgrfe_fake_dice_chain"))]
@@ -34,12 +35,12 @@ use crate::authorization::{authenticate_pvm, get_authmgr_fe};
 use crate::error::AuthMgrFeTrustyError;
 use alloc::rc::Rc;
 use dice_handover::get_dice_handover;
-use hwbcc::srv::HwBccService;
+use dice_service::DiceService;
 use pvmdice::{PvmDice, PvmDiceThreadSafe};
 use rpcbinder::RpcServer;
 use service_manager::get_supported_vintf_services;
 use std::sync::{Arc, Mutex};
-use tipc::{service_dispatcher, Manager, PortCfg};
+use tipc::{service_dispatcher, wrap_service, Manager, PortCfg};
 use tipc::{ClientIdentifier, Uuid};
 
 pub use accessor::{AuthMgrAccessor, SecurityConfig};
@@ -53,7 +54,7 @@ const HWCRYPTO_SERVICE_NAME: &str = "android.hardware.security.see.hwcrypto.IHwC
 const SECURE_STORAGE_SERVICE_NAME: &str =
     "android.hardware.security.see.storage.ISecureStorage/default";
 
-const HWBCC_PORT: &str = "com.android.trusty.hwbcc";
+const DICE_PORT: &str = "com.android.trusty.dice";
 
 const PORT_COUNT: usize = 1
     + if cfg!(feature = "authmgrfe_accessor_storage") { 1 } else { 0 }
@@ -85,11 +86,12 @@ fn get_pvmdice_allowed_uuids() -> &'static [Uuid] {
 }
 
 type AuthMgrAccessorService = rpcbinder::RpcServer;
+wrap_service!(DiceRpcServer(RpcServer: UnbufferedService));
 
 service_dispatcher! {
     pub enum AuthMgrFeDispatcher {
         AuthMgrAccessorService,
-        HwBccService,
+        DiceRpcServer,
     }
 }
 
@@ -163,17 +165,28 @@ pub fn init_and_start_loop() -> Result<(), AuthMgrFeTrustyError> {
 
     let handover = get_dice_handover();
     log::info!(
-        "Initializing hwbcc server with PvmDice using handover of size: {} bytes.",
+        "Initializing DICE server with PvmDice using handover of size: {} bytes.",
         handover.len()
     );
 
     let pvmdice = Arc::new(Mutex::new(PvmDice::try_new(&handover)?));
-    let pvmdice_service = HwBccService::new(Rc::new(PvmDiceThreadSafe::new(Arc::clone(&pvmdice))));
+    let pvmdice_shared = Arc::new(PvmDiceThreadSafe::new(Arc::clone(&pvmdice)));
+
+    let dice_rpc_server = RpcServer::new_per_session(move |client_id| {
+        let uuid = match client_id {
+            ClientIdentifier::UUID(uuid) => uuid,
+            _ => {
+                log::error!("DICE Binder: Expected a Uuid, got: {:?}", client_id);
+                return None;
+            }
+        };
+        Some(DiceService::new_binder(Arc::clone(&pvmdice_shared), uuid).as_binder())
+    });
 
     let pvmdice_port_cfg =
-        PortCfg::new(HWBCC_PORT)?.allow_ta_connect().allowed_uuids(get_pvmdice_allowed_uuids());
+        PortCfg::new(DICE_PORT)?.allow_ta_connect().allowed_uuids(get_pvmdice_allowed_uuids());
 
-    dispatcher.add_service(Rc::new(pvmdice_service), pvmdice_port_cfg)?;
+    dispatcher.add_service(Rc::new(DiceRpcServer(dice_rpc_server)), pvmdice_port_cfg)?;
 
     if cfg!(any(
         feature = "authmgrfe_accessor_storage",
