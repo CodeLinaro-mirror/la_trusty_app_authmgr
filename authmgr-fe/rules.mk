@@ -36,6 +36,7 @@ MODULE_LIBRARY_DEPS += \
 	trusty/user/app/sample/hwcryptohal/aidl/rust  \
 	trusty/user/base/interface/authmgr/rust \
 	trusty/user/base/interface/binder_accessor \
+	trusty/user/base/interface/dice/aidl \
 	trusty/user/base/interface/secure_storage/rust  \
 	trusty/user/base/lib/authgraph-rust/boringssl \
 	trusty/user/base/lib/authgraph-rust/tests \
