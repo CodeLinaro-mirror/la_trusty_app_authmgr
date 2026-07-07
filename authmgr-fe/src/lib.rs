@@ -36,6 +36,7 @@ use crate::error::AuthMgrFeTrustyError;
 use alloc::rc::Rc;
 use dice_handover::get_dice_handover;
 use dice_service::DiceService;
+use hwbcc::srv::HwBccService;
 use pvmdice::{PvmDice, PvmDiceThreadSafe};
 use rpcbinder::RpcServer;
 use service_manager::get_supported_vintf_services;
@@ -55,8 +56,9 @@ const SECURE_STORAGE_SERVICE_NAME: &str =
     "android.hardware.security.see.storage.ISecureStorage/default";
 
 const DICE_PORT: &str = "com.android.trusty.dice";
+const HWBCC_PORT: &str = "com.android.trusty.hwbcc";
 
-const PORT_COUNT: usize = 1
+const PORT_COUNT: usize = 2
     + if cfg!(feature = "authmgrfe_accessor_storage") { 1 } else { 0 }
     + if cfg!(feature = "authmgrfe_accessor_hwcrypto") { 1 } else { 0 }
     + if cfg!(feature = "authmgrfe_accessor_devicestate") { 1 } else { 0 };
@@ -92,6 +94,7 @@ service_dispatcher! {
     pub enum AuthMgrFeDispatcher {
         AuthMgrAccessorService,
         DiceRpcServer,
+        HwBccService,
     }
 }
 
@@ -187,6 +190,12 @@ pub fn init_and_start_loop() -> Result<(), AuthMgrFeTrustyError> {
         PortCfg::new(DICE_PORT)?.allow_ta_connect().allowed_uuids(get_pvmdice_allowed_uuids());
 
     dispatcher.add_service(Rc::new(DiceRpcServer(dice_rpc_server)), pvmdice_port_cfg)?;
+
+    let hwbcc_service = HwBccService::new(Rc::new(PvmDiceThreadSafe::new(Arc::clone(&pvmdice))));
+    let hwbcc_port_cfg =
+        PortCfg::new(HWBCC_PORT)?.allow_ta_connect().allowed_uuids(get_pvmdice_allowed_uuids());
+
+    dispatcher.add_service(Rc::new(hwbcc_service), hwbcc_port_cfg)?;
 
     if cfg!(any(
         feature = "authmgrfe_accessor_storage",
