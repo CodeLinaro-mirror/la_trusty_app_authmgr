@@ -18,7 +18,11 @@
 //! for use in the authmgr-fe TA.
 
 use authgraph_boringssl::{ec::BoringEcDsa, BoringRng};
-use authgraph_core::key::{CertChain, EcSignKey};
+use authgraph_core::key::{
+    CertChain, ConfigurationDescriptorOrLegacy, DiceChainEntry, EcSignKey,
+};
+use ciborium::Value;
+use coset::AsCborValue;
 use authmgr_fe_core::traits::{Device, ConnectionToAuthorize};
 use authmgr_fe_core::error::Error;
 use authmgr_fe_core::authorization::AuthMgrFe;
@@ -30,6 +34,7 @@ use authmgr_common::signed_connection_request::AUTHMGR_BE_TRANSPORT_ID;
 use authmgr_common::CryptoTraitImpl;
 use authmgr_common_util::get_constraints_spec_for_trusty_vm;
 use tipc::Handle;
+use std::borrow::Cow;
 use std::os::fd::{FromRawFd, OwnedFd, IntoRawFd};
 use crate::error::AuthMgrFeTrustyError;
 use crate::sys::{TRUSTY_AT_INSTANCE_ID_PTR, TRUSTY_AT_INSTANCE_ID_SIZE};
@@ -158,6 +163,25 @@ pub fn get_authmgr_fe() -> Result<AuthMgrFe<AuthMgrFeDevice>, Error> {
     Ok(AuthMgrFe::new(device, crypto, authmgr_be))
 }
 
+fn get_component_name(dice_certificate: Value) -> Result<String, AuthMgrFeTrustyError> {
+    let leaf_entry = DiceChainEntry::from_cbor_value(dice_certificate)
+        .map_err(|_| AuthMgrFeTrustyError::UnknownError("Failed to parse leaf cert entry"))?;
+
+    let os_name = match leaf_entry.payload.get_full_payload() {
+        Ok(Some(payload)) => match payload.configuration_descriptor {
+            Some(ConfigurationDescriptorOrLegacy::Descriptor(desc)) => desc
+                .component_name
+                .ok_or(AuthMgrFeTrustyError::UnknownError("No component_name on leaf cert"))?,
+            _ => {
+                return Err(AuthMgrFeTrustyError::UnknownError("Invalid configuration descriptor"))
+            }
+        },
+        _ => return Err(AuthMgrFeTrustyError::UnknownError("Failed to get leaf cert payload")),
+    };
+
+    Ok(os_name)
+}
+
 /// Authenticate this pVM (phase 1 of the AuthMgr protocol)
 ///
 /// This function will succeed if authenticated or panic otherwise.
@@ -170,15 +194,39 @@ pub fn authenticate_pvm(
     let dice_chain_cbor = pvmdice.bcc().ok_or(AuthMgrFeTrustyError::UnknownError(
         "PvmDice does not have a cert chain. Initialization should have failed.",
     ))?;
-    let explicit_dice_chain = CertChain::from_non_explicit_key_cert_chain(dice_chain_cbor)?;
-    let guest_os_name = explicit_dice_chain
-        .get_leaf_cert_component_name()?
-        .ok_or(AuthMgrFeTrustyError::UnknownError("No component_name on leaf cert"))?;
-    let explicit_dice_chain_ser = explicit_dice_chain.to_vec()?;
+
+    let mut array = Value::from_slice(dice_chain_cbor)
+        .map_err(|_| AuthMgrFeTrustyError::UnknownError("Invalid CBOR dice chain"))?
+        .into_array()
+        .map_err(|_| AuthMgrFeTrustyError::UnknownError("DICE chain is not a CBOR array"))?;
+
+    let is_explicit = matches!(&array[..], [Value::Integer(_), Value::Bytes(_), ..]);
+
+    let leaf_cert =
+        array.pop().ok_or(AuthMgrFeTrustyError::UnknownError("Empty DICE chain array"))?;
+    drop(array);
+
+    let leaf_cert_component_name = get_component_name(leaf_cert)?;
+
+    let explicit_dice_chain_ser: Cow<'_, [u8]> = if is_explicit {
+        Cow::Borrowed(dice_chain_cbor)
+    } else {
+        let converted = CertChain::from_non_explicit_key_cert_chain(dice_chain_cbor)
+            .map_err(|e| {
+                log::error!("Failed to convert cert chain: {e:?}");
+                AuthMgrFeTrustyError::UnknownError("Failed to convert cert chain")
+            })?
+            .to_vec()
+            .map_err(|e| {
+                log::error!("Failed to serialize cert chain: {e:?}");
+                AuthMgrFeTrustyError::UnknownError("Failed to serialize cert chain")
+            })?;
+        Cow::Owned(converted)
+    };
 
     let policy = policy_for_dice_chain(
         &explicit_dice_chain_ser,
-        get_constraints_spec_for_trusty_vm(&guest_os_name),
+        get_constraints_spec_for_trusty_vm(&leaf_cert_component_name),
     )
     .map_err(|e| {
         log::error!("Failed to get policy for pvm dice chain {e}");
@@ -190,8 +238,11 @@ pub fn authenticate_pvm(
     let signing_key_seed = diced_open_dice::derive_cdi_private_key_seed(pvmdice.cdi_attest())?;
     let signing_key = EcSignKey::Ed25519(signing_key_seed.as_array().clone());
 
-    let success =
-        authmgr.authenticate_pvm(explicit_dice_chain_ser, signing_key, policy.to_vec()?)?;
+    let success = authmgr.authenticate_pvm(
+        explicit_dice_chain_ser.into_owned(),
+        signing_key,
+        policy.to_vec()?,
+    )?;
     log::info!("authmgr protocol phase 1 succeeded. pVM is authenticated.");
 
     Ok(success)
