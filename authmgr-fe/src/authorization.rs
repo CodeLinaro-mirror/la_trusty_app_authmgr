@@ -191,11 +191,11 @@ pub fn authenticate_pvm(
     authmgr: &mut AuthMgrFe<AuthMgrFeDevice>,
     pvmdice: &PvmDice,
 ) -> Result<(), AuthMgrFeTrustyError> {
-    let dice_chain_cbor = pvmdice.bcc().ok_or(AuthMgrFeTrustyError::UnknownError(
+    let original_dice_chain = pvmdice.bcc().ok_or(AuthMgrFeTrustyError::UnknownError(
         "PvmDice does not have a cert chain. Initialization should have failed.",
     ))?;
 
-    let mut array = Value::from_slice(dice_chain_cbor)
+    let mut array = Value::from_slice(original_dice_chain)
         .map_err(|_| AuthMgrFeTrustyError::UnknownError("Invalid CBOR dice chain"))?
         .into_array()
         .map_err(|_| AuthMgrFeTrustyError::UnknownError("DICE chain is not a CBOR array"))?;
@@ -208,10 +208,10 @@ pub fn authenticate_pvm(
 
     let leaf_cert_component_name = get_component_name(leaf_cert)?;
 
-    let explicit_dice_chain_ser: Cow<'_, [u8]> = if is_explicit {
-        Cow::Borrowed(dice_chain_cbor)
+    let explicit_dice_chain: Cow<'_, [u8]> = if is_explicit {
+        Cow::Borrowed(original_dice_chain)
     } else {
-        let converted = CertChain::from_non_explicit_key_cert_chain(dice_chain_cbor)
+        let converted = CertChain::from_non_explicit_key_cert_chain(original_dice_chain)
             .map_err(|e| {
                 log::error!("Failed to convert cert chain: {e:?}");
                 AuthMgrFeTrustyError::UnknownError("Failed to convert cert chain")
@@ -225,7 +225,7 @@ pub fn authenticate_pvm(
     };
 
     let policy = policy_for_dice_chain(
-        &explicit_dice_chain_ser,
+        &explicit_dice_chain,
         get_constraints_spec_for_trusty_vm(&leaf_cert_component_name),
     )
     .map_err(|e| {
@@ -239,7 +239,7 @@ pub fn authenticate_pvm(
     let signing_key = EcSignKey::Ed25519(signing_key_seed.as_array().clone());
 
     let success = authmgr.authenticate_pvm(
-        explicit_dice_chain_ser.into_owned(),
+        explicit_dice_chain.into_owned(),
         signing_key,
         policy.to_vec()?,
     )?;
